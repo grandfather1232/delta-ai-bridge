@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=13
+local VERSION=14
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -34,7 +34,8 @@ local settings={
  clickDelay=.1,   -- удержание и пауза левой кнопки мыши (сек)
  keepDist=true,   -- держаться подальше от остальных мобов, чтобы не окружили
  keepRadius=10,   -- на сколько studs отталкиваться от каждого стороннего моба
- skillKeys="F,F,C,V" -- какие клавиши жать по очереди (через запятую), редактируется в меню
+ skillKeys="F,F,C,V", -- какие клавиши жать по очереди (через запятую), редактируется в меню
+ waypoints={}     -- сохранённые точки карты: имя -> {x=,y=,z=}
 }
 
 local function loadSettings()
@@ -72,6 +73,18 @@ local function loadSettings()
 
  if type(settings.skillKeys)~="string" or settings.skillKeys=="" then
   settings.skillKeys="F,F,C,V"
+ end
+
+ if type(settings.waypoints)~="table" then
+  settings.waypoints={}
+ end
+
+ for name,pos in pairs(settings.waypoints) do
+  if type(name)~="string"
+  or type(pos)~="table"
+  or type(pos.x)~="number" or type(pos.y)~="number" or type(pos.z)~="number" then
+   settings.waypoints[name]=nil
+  end
  end
 
  for key,value in pairs(settings.slotTools) do
@@ -313,7 +326,7 @@ body.Size=UDim2.new(1,0,0,210)
 body.BackgroundTransparency=1
 body.BorderSizePixel=0
 body.ScrollBarThickness=4
-body.CanvasSize=UDim2.new(0,0,0,580)
+body.CanvasSize=UDim2.new(0,0,0,700)
 
 -- Строка "минус / значение / плюс"
 local function makeRow(y)
@@ -382,6 +395,55 @@ comboBox.TextSize=12
 local comboBtn=makeToggle(540)
 comboBtn.Text="СОХРАНИТЬ КОМБО"
 comboBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
+-- Сохранённые точки карты: имя + запомнить/телепорт/удалить/список.
+-- Координаты привязаны к конкретной карте/инстансу: если подземелье
+-- генерируется заново при повторном заходе, старые точки могут не подойти.
+local wpBox=Instance.new("TextBox",body)
+wpBox.Size=UDim2.new(1,-10,0,26)
+wpBox.Position=UDim2.fromOffset(5,570)
+wpBox.Text="P1"
+wpBox.PlaceholderText="имя точки"
+wpBox.ClearTextOnFocus=false
+wpBox.TextColor3=Color3.new(1,1,1)
+wpBox.BackgroundColor3=Color3.fromRGB(25,25,33)
+wpBox.TextSize=12
+
+local wpSaveBtn=Instance.new("TextButton",body)
+wpSaveBtn.Size=UDim2.fromOffset(48,26)
+wpSaveBtn.Position=UDim2.fromOffset(5,600)
+wpSaveBtn.Text="ЗАПОМНИТЬ"
+wpSaveBtn.TextSize=10
+wpSaveBtn.TextColor3=Color3.new(1,1,1)
+wpSaveBtn.BackgroundColor3=Color3.fromRGB(40,130,60)
+
+local wpGoBtn=Instance.new("TextButton",body)
+wpGoBtn.Size=UDim2.fromOffset(48,26)
+wpGoBtn.Position=UDim2.fromOffset(58,600)
+wpGoBtn.Text="ИДТИ"
+wpGoBtn.TextSize=10
+wpGoBtn.TextColor3=Color3.new(1,1,1)
+wpGoBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
+local wpDelBtn=Instance.new("TextButton",body)
+wpDelBtn.Size=UDim2.fromOffset(48,26)
+wpDelBtn.Position=UDim2.fromOffset(111,600)
+wpDelBtn.Text="УДАЛИТЬ"
+wpDelBtn.TextSize=10
+wpDelBtn.TextColor3=Color3.new(1,1,1)
+wpDelBtn.BackgroundColor3=Color3.fromRGB(160,40,40)
+
+local wpListBtn=makeToggle(630)
+wpListBtn.Text="СПИСОК ТОЧЕК"
+wpListBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
+local wpStatus=Instance.new("TextLabel",body)
+wpStatus.Size=UDim2.new(1,-10,0,20)
+wpStatus.Position=UDim2.fromOffset(5,660)
+wpStatus.Text=""
+wpStatus.TextSize=11
+wpStatus.TextColor3=Color3.fromRGB(180,180,180)
+wpStatus.BackgroundTransparency=1
 
 local startBtn=Instance.new("TextButton",f)
 startBtn.Size=UDim2.fromOffset(75,32)
@@ -2032,6 +2094,76 @@ comboBtn.MouseButton1Click:Connect(function()
  refreshCombo()
 end)
 
+local function wpName()
+ local name=wpBox.Text:gsub("^%s+",""):gsub("%s+$","")
+ if name=="" then name="P1" end
+ return name
+end
+
+wpSaveBtn.MouseButton1Click:Connect(function()
+ local root=getRoot()
+
+ if not root then
+  wpStatus.Text="Нет персонажа"
+  return
+ end
+
+ local name=wpName()
+ local pos=root.Position
+
+ settings.waypoints[name]={x=pos.X,y=pos.Y,z=pos.Z}
+ saveSettings()
+ wpStatus.Text="Сохранено: "..name
+end)
+
+wpGoBtn.MouseButton1Click:Connect(function()
+ local root=getRoot()
+ local entry=settings.waypoints[wpName()]
+
+ if not root then
+  wpStatus.Text="Нет персонажа"
+  return
+ end
+
+ if not entry then
+  wpStatus.Text="Точка не найдена"
+  return
+ end
+
+ root.CFrame=CFrame.new(entry.x,entry.y,entry.z)
+ root.AssemblyLinearVelocity=Vector3.zero
+ wpStatus.Text="Телепорт: "..wpName()
+end)
+
+wpDelBtn.MouseButton1Click:Connect(function()
+ local name=wpName()
+
+ if settings.waypoints[name] then
+  settings.waypoints[name]=nil
+  saveSettings()
+  wpStatus.Text="Удалено: "..name
+ else
+  wpStatus.Text="Точка не найдена"
+ end
+end)
+
+wpListBtn.MouseButton1Click:Connect(function()
+ local lines={}
+
+ for name,pos in pairs(settings.waypoints) do
+  table.insert(lines,
+   name..": "..math.floor(pos.x)..", "..math.floor(pos.y)..", "..math.floor(pos.z))
+ end
+
+ table.sort(lines)
+
+ if #lines==0 then
+  showReport("Сохранённых точек пока нет.")
+ else
+  showReport(table.concat(lines,"\n"))
+ end
+end)
+
 local function refreshNoclip()
  if noclipEnabled then
   noclipBtn.Text="NOCLIP: ON"
@@ -2122,8 +2254,8 @@ local BOOT_TEMPLATE=%s
 local env=(getgenv and getgenv()) or _G
 
 if env.AutoFarmVersion then
- if env.AutoFarmVersion>13 then return end
- if env.AutoFarmVersion==13 and env.AutoFarmJob==game.JobId then return end
+ if env.AutoFarmVersion>14 then return end
+ if env.AutoFarmVersion==14 and env.AutoFarmJob==game.JobId then return end
 end
 
 local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
