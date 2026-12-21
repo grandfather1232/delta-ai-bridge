@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=14
+local VERSION=16
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -35,7 +35,10 @@ local settings={
  keepDist=true,   -- держаться подальше от остальных мобов, чтобы не окружили
  keepRadius=10,   -- на сколько studs отталкиваться от каждого стороннего моба
  skillKeys="F,F,C,V", -- какие клавиши жать по очереди (через запятую), редактируется в меню
- waypoints={}     -- сохранённые точки карты: имя -> {x=,y=,z=}
+ waypoints={},    -- сохранённые точки карты: имя -> {x=,y=,z=}
+ followEnabled=false, -- следовать за игроком, кнопка в меню
+ followName="",   -- ник/имя игрока, за которым следовать
+ aggroRadius=40   -- в режиме следования: мобы ближе этого радиуса - атакуем, иначе просто идём за игроком
 }
 
 local function loadSettings()
@@ -86,6 +89,8 @@ local function loadSettings()
    settings.waypoints[name]=nil
   end
  end
+
+ settings.aggroRadius=math.clamp(settings.aggroRadius,5,150)
 
  for key,value in pairs(settings.slotTools) do
   if type(value)~="string" then
@@ -223,7 +228,12 @@ local CHECK_WINDOW=.4     -- как часто сверяем пройденны
 local MIN_PROGRESS=.5     -- прошли меньше этой доли ожидаемого пути = застряли
 local NOCLIP_TIME=2       -- сколько секунд авто-noclip держится после включения
 local REPOSITION_DIST=6   -- телепорт снова, только если ушли дальше от точки (studs)
+local TP_MAX_JUMP=25      -- в режиме телепорта: мгновенный скачок только на такое расстояние; дальше - подбег
 local TARGET_TIMEOUT=25   -- если моб не умирает столько секунд, берём другого (0 = выключено)
+local followEnabled=settings.followEnabled -- следовать за игроком, кнопка в меню
+local followName=settings.followName       -- ник/имя игрока
+local AGGRO_RADIUS=settings.aggroRadius    -- радиус, в котором мобы важнее слежения за игроком
+local followTarget=nil                     -- HumanoidRootPart игрока, за которым идём сейчас
 
 local tpTarget=nil
 local lastTP=0
@@ -247,6 +257,26 @@ local function mobRoot(m)
  local t=m:FindFirstChild("HumanoidRootPart")
 
  if h and t and h.Health>0 then return t end
+ return nil
+end
+
+-- Ищет игрока по имени/отображаемому имени (без учёта регистра) и возвращает
+-- HumanoidRootPart его персонажа, если тот жив
+local function followRoot()
+ if not followEnabled or followName=="" then return nil end
+
+ local lname=followName:lower()
+
+ for _,plr in ipairs(P:GetPlayers()) do
+  if plr~=me and (plr.Name:lower()==lname or plr.DisplayName:lower()==lname) then
+   local c=plr.Character
+   local hum=c and c:FindFirstChildOfClass("Humanoid")
+   local r=c and c:FindFirstChild("HumanoidRootPart")
+
+   if hum and r and hum.Health>0 then return r end
+  end
+ end
+
  return nil
 end
 
@@ -326,7 +356,7 @@ body.Size=UDim2.new(1,0,0,210)
 body.BackgroundTransparency=1
 body.BorderSizePixel=0
 body.ScrollBarThickness=4
-body.CanvasSize=UDim2.new(0,0,0,700)
+body.CanvasSize=UDim2.new(0,0,0,850)
 
 -- Строка "минус / значение / плюс"
 local function makeRow(y)
@@ -444,6 +474,24 @@ wpStatus.Text=""
 wpStatus.TextSize=11
 wpStatus.TextColor3=Color3.fromRGB(180,180,180)
 wpStatus.BackgroundTransparency=1
+
+local followBtn=makeToggle(690)
+
+local followBox=Instance.new("TextBox",body)
+followBox.Size=UDim2.new(1,-10,0,26)
+followBox.Position=UDim2.fromOffset(5,720)
+followBox.Text=followName
+followBox.PlaceholderText="ник игрока"
+followBox.ClearTextOnFocus=false
+followBox.TextColor3=Color3.new(1,1,1)
+followBox.BackgroundColor3=Color3.fromRGB(25,25,33)
+followBox.TextSize=12
+
+local followSaveBtn=makeToggle(750)
+followSaveBtn.Text="СОХРАНИТЬ ИГРОКА"
+followSaveBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
+local aggroMinus,aggroLabel,aggroPlus=makeRow(780)
 
 local startBtn=Instance.new("TextButton",f)
 startBtn.Size=UDim2.fromOffset(75,32)
@@ -627,6 +675,36 @@ local function ensureSlot()
  slotBusy=false
  missingSince=0
  if on then status.Text="AUTO FARM ON" end
+end
+
+-- Диагностика, почему никто не выбрался в цели: сколько моделей в
+-- workspace.Mobs и какой именно критерий у них не проходит
+local function mobsDiag()
+ local folder=workspace:FindFirstChild("Mobs")
+ if not folder then return "no Mobs folder" end
+
+ local total,notModel,noHum,noRoot,dead=0,0,0,0,0
+
+ for _,n in ipairs(folder:GetChildren()) do
+  total=total+1
+
+  if not n:IsA("Model") then
+   notModel=notModel+1
+  else
+   local h=n:FindFirstChildOfClass("Humanoid")
+   local t=n:FindFirstChild("HumanoidRootPart")
+
+   if not h then
+    noHum=noHum+1
+   elseif not t then
+    noRoot=noRoot+1
+   elseif h.Health<=0 then
+    dead=dead+1
+   end
+  end
+ end
+
+ return "children="..total.." notModel="..notModel.." noHum="..noHum.." noRoot="..noRoot.." dead="..dead
 end
 
 local function nearest(r,skip)
@@ -1192,7 +1270,21 @@ local function farmStep()
   gliding=false
   endAuto()
 
-  target=nearest(root)
+  local candidate=nearest(root)
+
+  if followEnabled then
+   -- в режиме следования атакуем только мобов рядом, иначе просто идём за игроком
+   local ct=candidate and candidate:FindFirstChild("HumanoidRootPart")
+
+   if ct and (root.Position-ct.Position).Magnitude<=AGGRO_RADIUS then
+    target=candidate
+   else
+    target=nil
+   end
+  else
+   target=candidate
+  end
+
   t=mobRoot(target)
  end
 
@@ -1200,12 +1292,46 @@ local function farmStep()
   targetSince=os.clock()
  end
 
- if not t then
+if not t then
   gliding=false
   endAuto()
-  dbg.Text="NO TARGET"
+
+  -- нет моба в зоне атаки: в режиме следования идём к игроку
+  if followEnabled then
+   local froot=followRoot()
+
+   if froot then
+    local fdesired=goalFor(froot)
+    local fdist=(root.Position-fdesired).Magnitude
+
+    if followTarget~=froot or (not gliding and fdist>REPOSITION_DIST) then
+     gliding=true
+     followTarget=froot
+     tpTarget=nil
+     winPos=nil
+    end
+
+    if noclipEnabled or autoNoclip then
+     pcall(ensureHold,root)
+    else
+     pcall(releaseHold)
+    end
+
+    dbg.Text="FOLLOW "..followName.." d="..math.floor(fdist)..(gliding and " GO" or " AT")
+    return
+   end
+
+   followTarget=nil
+   dbg.Text="NO TARGET/PLAYER"
+   return
+  end
+
+  followTarget=nil
+  dbg.Text="NO TARGET ("..mobsDiag()..")"
   return
  end
+
+ followTarget=nil
 
  -- идти к мобу: новая цель или моб ушёл дальше REPOSITION_DIST
  local desired=goalFor(t)
@@ -1236,15 +1362,34 @@ local function glideStep(dt)
  if not gliding then return end
 
  local root=getRoot()
- local t=mobRoot(target)
+ local t=nil
+
+ if target then
+  t=mobRoot(target)
+ elseif followTarget and followTarget.Parent then
+  t=followTarget
+ end
+
  if not root or not t then return end
 
  local desired=goalFor(t)
  local offset=desired-root.Position
  local dist=offset.Magnitude
 
- if dist<=ARRIVE_DIST or teleportMode then
-  -- пришли, либо включён режим телепорта: сразу ставим на точку
+ if dist<=ARRIVE_DIST then
+  -- пришли: сразу ставим на точку
+  gliding=false
+  endAuto()
+  root.CFrame=CFrame.lookAt(desired,t.Position)
+  root.AssemblyLinearVelocity=Vector3.zero
+  return
+ end
+
+ -- режим телепорта: если прыжок большой, сервер может его отклонять и
+ -- "кикать" позицию обратно (поэтому раньше вдалеке телепорт как будто
+ -- не срабатывал). Вместо одного огромного скачка подбегаем на скорости
+ -- MOVE_SPEED и телепортируемся только на последнем, уже безопасном участке.
+ if teleportMode and dist<=TP_MAX_JUMP then
   gliding=false
   endAuto()
   root.CFrame=CFrame.lookAt(desired,t.Position)
@@ -2164,6 +2309,56 @@ wpListBtn.MouseButton1Click:Connect(function()
  end
 end)
 
+local function refreshFollow()
+ if followEnabled then
+  followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВКЛ"
+  followBtn.BackgroundColor3=ON_COLOR
+ else
+  followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВЫКЛ"
+  followBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+followBtn.MouseButton1Click:Connect(function()
+ followEnabled=not followEnabled
+ settings.followEnabled=followEnabled
+ saveSettings()
+ refreshFollow()
+
+ -- переключение режима: пересчитать цель/движение заново
+ tpTarget=nil
+ followTarget=nil
+ winPos=nil
+end)
+
+followSaveBtn.MouseButton1Click:Connect(function()
+ followName=followBox.Text:gsub("^%s+",""):gsub("%s+$","")
+ followBox.Text=followName
+ settings.followName=followName
+ saveSettings()
+
+ followTarget=nil
+ winPos=nil
+end)
+
+local function refreshAggro()
+ aggroLabel.Text="АГРО: "..AGGRO_RADIUS
+end
+
+aggroMinus.MouseButton1Click:Connect(function()
+ AGGRO_RADIUS=math.max(5,AGGRO_RADIUS-5)
+ settings.aggroRadius=AGGRO_RADIUS
+ saveSettings()
+ refreshAggro()
+end)
+
+aggroPlus.MouseButton1Click:Connect(function()
+ AGGRO_RADIUS=math.min(150,AGGRO_RADIUS+5)
+ settings.aggroRadius=AGGRO_RADIUS
+ saveSettings()
+ refreshAggro()
+end)
+
 local function refreshNoclip()
  if noclipEnabled then
   noclipBtn.Text="NOCLIP: ON"
@@ -2243,6 +2438,8 @@ refreshTimings()
 refreshKeep()
 refreshKeepRadius()
 refreshCombo()
+refreshFollow()
+refreshAggro()
 
 startFarm()
 ]==]
@@ -2254,8 +2451,8 @@ local BOOT_TEMPLATE=%s
 local env=(getgenv and getgenv()) or _G
 
 if env.AutoFarmVersion then
- if env.AutoFarmVersion>14 then return end
- if env.AutoFarmVersion==14 and env.AutoFarmJob==game.JobId then return end
+ if env.AutoFarmVersion>16 then return end
+ if env.AutoFarmVersion==16 and env.AutoFarmJob==game.JobId then return end
 end
 
 local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
