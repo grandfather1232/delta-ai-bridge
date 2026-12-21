@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=16
+local VERSION=17
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -358,6 +358,8 @@ body.BorderSizePixel=0
 body.ScrollBarThickness=4
 body.CanvasSize=UDim2.new(0,0,0,850)
 
+local UI={}
+
 -- Строка "минус / значение / плюс"
 local function makeRow(y)
  local minus=Instance.new("TextButton",body)
@@ -394,111 +396,111 @@ local function makeToggle(y)
  return button
 end
 
-local speedMinus,speedLabel,speedPlus=makeRow(0)
-local heightMinus,heightLabel,heightPlus=makeRow(30)
-local distMinus,distLabel,distPlus=makeRow(60)
-local noclipBtn=makeToggle(90)
-local aimBtn=makeToggle(120)
-local stuckBtn=makeToggle(150)
-local slotMinus,slotLabel,slotPlus=makeRow(180)
-local modeBtn=makeToggle(210)
-local pickBtn=makeToggle(240)
-local buffBtn=makeToggle(270)
-local buffMinus,buffLabel,buffPlus=makeRow(300)
-local scanBtn=makeToggle(330)
-local keyMinus,keyLabel,keyPlus=makeRow(360)
-local cycMinus,cycLabel,cycPlus=makeRow(390)
-local clkMinus,clkLabel,clkPlus=makeRow(420)
-local keepBtn=makeToggle(450)
-local keepMinus,keepLabel,keepPlus=makeRow(480)
+UI.speedMinus,UI.speedLabel,UI.speedPlus=makeRow(0)
+UI.heightMinus,UI.heightLabel,UI.heightPlus=makeRow(30)
+UI.distMinus,UI.distLabel,UI.distPlus=makeRow(60)
+UI.noclipBtn=makeToggle(90)
+UI.aimBtn=makeToggle(120)
+UI.stuckBtn=makeToggle(150)
+UI.slotMinus,UI.slotLabel,UI.slotPlus=makeRow(180)
+UI.modeBtn=makeToggle(210)
+UI.pickBtn=makeToggle(240)
+UI.buffBtn=makeToggle(270)
+UI.buffMinus,UI.buffLabel,UI.buffPlus=makeRow(300)
+UI.scanBtn=makeToggle(330)
+UI.keyMinus,UI.keyLabel,UI.keyPlus=makeRow(360)
+UI.cycMinus,UI.cycLabel,UI.cycPlus=makeRow(390)
+UI.clkMinus,UI.clkLabel,UI.clkPlus=makeRow(420)
+UI.keepBtn=makeToggle(450)
+UI.keepMinus,UI.keepLabel,UI.keepPlus=makeRow(480)
 
-local comboBox=Instance.new("TextBox",body)
-comboBox.Size=UDim2.new(1,-10,0,26)
-comboBox.Position=UDim2.fromOffset(5,510)
-comboBox.Text=skillKeysStr
-comboBox.PlaceholderText="F,F,C,V"
-comboBox.ClearTextOnFocus=false
-comboBox.TextColor3=Color3.new(1,1,1)
-comboBox.BackgroundColor3=Color3.fromRGB(25,25,33)
-comboBox.TextSize=12
+UI.comboBox=Instance.new("TextBox",body)
+UI.comboBox.Size=UDim2.new(1,-10,0,26)
+UI.comboBox.Position=UDim2.fromOffset(5,510)
+UI.comboBox.Text=skillKeysStr
+UI.comboBox.PlaceholderText="F,F,C,V"
+UI.comboBox.ClearTextOnFocus=false
+UI.comboBox.TextColor3=Color3.new(1,1,1)
+UI.comboBox.BackgroundColor3=Color3.fromRGB(25,25,33)
+UI.comboBox.TextSize=12
 
-local comboBtn=makeToggle(540)
-comboBtn.Text="СОХРАНИТЬ КОМБО"
-comboBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+UI.comboBtn=makeToggle(540)
+UI.comboBtn.Text="СОХРАНИТЬ КОМБО"
+UI.comboBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
 -- Сохранённые точки карты: имя + запомнить/телепорт/удалить/список.
 -- Координаты привязаны к конкретной карте/инстансу: если подземелье
 -- генерируется заново при повторном заходе, старые точки могут не подойти.
-local wpBox=Instance.new("TextBox",body)
-wpBox.Size=UDim2.new(1,-10,0,26)
-wpBox.Position=UDim2.fromOffset(5,570)
-wpBox.Text="P1"
-wpBox.PlaceholderText="имя точки"
-wpBox.ClearTextOnFocus=false
-wpBox.TextColor3=Color3.new(1,1,1)
-wpBox.BackgroundColor3=Color3.fromRGB(25,25,33)
-wpBox.TextSize=12
+UI.wpBox=Instance.new("TextBox",body)
+UI.wpBox.Size=UDim2.new(1,-10,0,26)
+UI.wpBox.Position=UDim2.fromOffset(5,570)
+UI.wpBox.Text="P1"
+UI.wpBox.PlaceholderText="имя точки"
+UI.wpBox.ClearTextOnFocus=false
+UI.wpBox.TextColor3=Color3.new(1,1,1)
+UI.wpBox.BackgroundColor3=Color3.fromRGB(25,25,33)
+UI.wpBox.TextSize=12
 
-local wpSaveBtn=Instance.new("TextButton",body)
-wpSaveBtn.Size=UDim2.fromOffset(48,26)
-wpSaveBtn.Position=UDim2.fromOffset(5,600)
-wpSaveBtn.Text="ЗАПОМНИТЬ"
-wpSaveBtn.TextSize=10
-wpSaveBtn.TextColor3=Color3.new(1,1,1)
-wpSaveBtn.BackgroundColor3=Color3.fromRGB(40,130,60)
+UI.wpSaveBtn=Instance.new("TextButton",body)
+UI.wpSaveBtn.Size=UDim2.fromOffset(48,26)
+UI.wpSaveBtn.Position=UDim2.fromOffset(5,600)
+UI.wpSaveBtn.Text="ЗАПОМНИТЬ"
+UI.wpSaveBtn.TextSize=10
+UI.wpSaveBtn.TextColor3=Color3.new(1,1,1)
+UI.wpSaveBtn.BackgroundColor3=Color3.fromRGB(40,130,60)
 
-local wpGoBtn=Instance.new("TextButton",body)
-wpGoBtn.Size=UDim2.fromOffset(48,26)
-wpGoBtn.Position=UDim2.fromOffset(58,600)
-wpGoBtn.Text="ИДТИ"
-wpGoBtn.TextSize=10
-wpGoBtn.TextColor3=Color3.new(1,1,1)
-wpGoBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+UI.wpGoBtn=Instance.new("TextButton",body)
+UI.wpGoBtn.Size=UDim2.fromOffset(48,26)
+UI.wpGoBtn.Position=UDim2.fromOffset(58,600)
+UI.wpGoBtn.Text="ИДТИ"
+UI.wpGoBtn.TextSize=10
+UI.wpGoBtn.TextColor3=Color3.new(1,1,1)
+UI.wpGoBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
-local wpDelBtn=Instance.new("TextButton",body)
-wpDelBtn.Size=UDim2.fromOffset(48,26)
-wpDelBtn.Position=UDim2.fromOffset(111,600)
-wpDelBtn.Text="УДАЛИТЬ"
-wpDelBtn.TextSize=10
-wpDelBtn.TextColor3=Color3.new(1,1,1)
-wpDelBtn.BackgroundColor3=Color3.fromRGB(160,40,40)
+UI.wpDelBtn=Instance.new("TextButton",body)
+UI.wpDelBtn.Size=UDim2.fromOffset(48,26)
+UI.wpDelBtn.Position=UDim2.fromOffset(111,600)
+UI.wpDelBtn.Text="УДАЛИТЬ"
+UI.wpDelBtn.TextSize=10
+UI.wpDelBtn.TextColor3=Color3.new(1,1,1)
+UI.wpDelBtn.BackgroundColor3=Color3.fromRGB(160,40,40)
 
-local wpListBtn=makeToggle(630)
-wpListBtn.Text="СПИСОК ТОЧЕК"
-wpListBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+UI.wpListBtn=makeToggle(630)
+UI.wpListBtn.Text="СПИСОК ТОЧЕК"
+UI.wpListBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
-local wpStatus=Instance.new("TextLabel",body)
-wpStatus.Size=UDim2.new(1,-10,0,20)
-wpStatus.Position=UDim2.fromOffset(5,660)
-wpStatus.Text=""
-wpStatus.TextSize=11
-wpStatus.TextColor3=Color3.fromRGB(180,180,180)
-wpStatus.BackgroundTransparency=1
+UI.wpStatus=Instance.new("TextLabel",body)
+UI.wpStatus.Size=UDim2.new(1,-10,0,20)
+UI.wpStatus.Position=UDim2.fromOffset(5,660)
+UI.wpStatus.Text=""
+UI.wpStatus.TextSize=11
+UI.wpStatus.TextColor3=Color3.fromRGB(180,180,180)
+UI.wpStatus.BackgroundTransparency=1
 
-local followBtn=makeToggle(690)
+UI.followBtn=makeToggle(690)
 
-local followBox=Instance.new("TextBox",body)
-followBox.Size=UDim2.new(1,-10,0,26)
-followBox.Position=UDim2.fromOffset(5,720)
-followBox.Text=followName
-followBox.PlaceholderText="ник игрока"
-followBox.ClearTextOnFocus=false
-followBox.TextColor3=Color3.new(1,1,1)
-followBox.BackgroundColor3=Color3.fromRGB(25,25,33)
-followBox.TextSize=12
+UI.followBox=Instance.new("TextBox",body)
+UI.followBox.Size=UDim2.new(1,-10,0,26)
+UI.followBox.Position=UDim2.fromOffset(5,720)
+UI.followBox.Text=followName
+UI.followBox.PlaceholderText="ник игрока"
+UI.followBox.ClearTextOnFocus=false
+UI.followBox.TextColor3=Color3.new(1,1,1)
+UI.followBox.BackgroundColor3=Color3.fromRGB(25,25,33)
+UI.followBox.TextSize=12
 
-local followSaveBtn=makeToggle(750)
-followSaveBtn.Text="СОХРАНИТЬ ИГРОКА"
-followSaveBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+UI.followSaveBtn=makeToggle(750)
+UI.followSaveBtn.Text="СОХРАНИТЬ ИГРОКА"
+UI.followSaveBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
-local aggroMinus,aggroLabel,aggroPlus=makeRow(780)
+UI.aggroMinus,UI.aggroLabel,UI.aggroPlus=makeRow(780)
 
-local startBtn=Instance.new("TextButton",f)
-startBtn.Size=UDim2.fromOffset(75,32)
-startBtn.Position=UDim2.fromOffset(5,280)
-startBtn.Text="START"
-startBtn.TextColor3=Color3.new(1,1,1)
-startBtn.BackgroundColor3=Color3.fromRGB(40,130,60)
+UI.startBtn=Instance.new("TextButton",f)
+UI.startBtn.Size=UDim2.fromOffset(75,32)
+UI.startBtn.Position=UDim2.fromOffset(5,280)
+UI.startBtn.Text="START"
+UI.startBtn.TextColor3=Color3.new(1,1,1)
+UI.startBtn.BackgroundColor3=Color3.fromRGB(40,130,60)
 
 local function press(k)
  V:SendKeyEvent(true,k,false,game)
@@ -1971,69 +1973,69 @@ end
 local ON_COLOR=Color3.fromRGB(40,130,60)
 local OFF_COLOR=Color3.fromRGB(90,90,90)
 
-local function refreshSpeed()
- speedLabel.Text="SPEED: "..MOVE_SPEED
+UI.refreshSpeed=function()
+ UI.speedLabel.Text="SPEED: "..MOVE_SPEED
 end
 
-local function refreshHeight()
- heightLabel.Text="HEIGHT: "..OFFSET_Y
+UI.refreshHeight=function()
+ UI.heightLabel.Text="HEIGHT: "..OFFSET_Y
 end
 
-local function refreshDist()
- distLabel.Text="DIST: "..OFFSET_DIST
+UI.refreshDist=function()
+ UI.distLabel.Text="DIST: "..OFFSET_DIST
 end
 
-speedMinus.MouseButton1Click:Connect(function()
+UI.speedMinus.MouseButton1Click:Connect(function()
  MOVE_SPEED=nextSpeed(MOVE_SPEED,-1)
  settings.speed=MOVE_SPEED
  saveSettings()
- refreshSpeed()
+ UI.refreshSpeed()
 end)
 
-speedPlus.MouseButton1Click:Connect(function()
+UI.speedPlus.MouseButton1Click:Connect(function()
  MOVE_SPEED=nextSpeed(MOVE_SPEED,1)
  settings.speed=MOVE_SPEED
  saveSettings()
- refreshSpeed()
+ UI.refreshSpeed()
 end)
 
-heightMinus.MouseButton1Click:Connect(function()
+UI.heightMinus.MouseButton1Click:Connect(function()
  OFFSET_Y=math.max(-50,OFFSET_Y-1)
  settings.height=OFFSET_Y
  saveSettings()
- refreshHeight()
+ UI.refreshHeight()
 end)
 
-heightPlus.MouseButton1Click:Connect(function()
+UI.heightPlus.MouseButton1Click:Connect(function()
  OFFSET_Y=math.min(50,OFFSET_Y+1)
  settings.height=OFFSET_Y
  saveSettings()
- refreshHeight()
+ UI.refreshHeight()
 end)
 
-distMinus.MouseButton1Click:Connect(function()
+UI.distMinus.MouseButton1Click:Connect(function()
  OFFSET_DIST=math.max(-50,OFFSET_DIST-1)
  settings.dist=OFFSET_DIST
  saveSettings()
- refreshDist()
+ UI.refreshDist()
 end)
 
-distPlus.MouseButton1Click:Connect(function()
+UI.distPlus.MouseButton1Click:Connect(function()
  OFFSET_DIST=math.min(50,OFFSET_DIST+1)
  settings.dist=OFFSET_DIST
  saveSettings()
- refreshDist()
+ UI.refreshDist()
 end)
 
-local function refreshSlot()
- slotLabel.Text="SLOT: "..slotIndex
+UI.refreshSlot=function()
+ UI.slotLabel.Text="SLOT: "..slotIndex
 end
 
 local function changeSlot(value)
  slotIndex=math.clamp(value,1,9)
  settings.slot=slotIndex
  saveSettings()
- refreshSlot()
+ UI.refreshSlot()
 
  -- новый слот: берём известное имя предмета (если есть) и переключаемся сразу
  slotName=settings.slotTools[tostring(slotIndex)]
@@ -2041,93 +2043,93 @@ local function changeSlot(value)
  lastEquipAt=0
 end
 
-slotMinus.MouseButton1Click:Connect(function()
+UI.slotMinus.MouseButton1Click:Connect(function()
  changeSlot(slotIndex-1)
 end)
 
-slotPlus.MouseButton1Click:Connect(function()
+UI.slotPlus.MouseButton1Click:Connect(function()
  changeSlot(slotIndex+1)
 end)
 
-local function refreshMode()
+UI.refreshMode=function()
  if teleportMode then
-  modeBtn.Text="РЕЖИМ: ТЕЛЕПОРТ"
-  modeBtn.BackgroundColor3=Color3.fromRGB(190,110,30)
+  UI.modeBtn.Text="РЕЖИМ: ТЕЛЕПОРТ"
+  UI.modeBtn.BackgroundColor3=Color3.fromRGB(190,110,30)
  else
-  modeBtn.Text="РЕЖИМ: ХОДЬБА"
-  modeBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+  UI.modeBtn.Text="РЕЖИМ: ХОДЬБА"
+  UI.modeBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
  end
 end
 
-modeBtn.MouseButton1Click:Connect(function()
+UI.modeBtn.MouseButton1Click:Connect(function()
  teleportMode=not teleportMode
  settings.tp=teleportMode
  saveSettings()
- refreshMode()
+ UI.refreshMode()
 
  -- форсируем пересчёт движения, даже если персонаж уже "на месте"
  tpTarget=nil
  winPos=nil
 end)
 
-local function refreshPick()
+UI.refreshPick=function()
  if remotePick then
-  pickBtn.Text="ПОДБОР: БЕЗ ТЕЛЕПОРТА"
-  pickBtn.BackgroundColor3=ON_COLOR
+  UI.pickBtn.Text="ПОДБОР: БЕЗ ТЕЛЕПОРТА"
+  UI.pickBtn.BackgroundColor3=ON_COLOR
  else
-  pickBtn.Text="ПОДБОР: С ТЕЛЕПОРТОМ"
-  pickBtn.BackgroundColor3=OFF_COLOR
+  UI.pickBtn.Text="ПОДБОР: С ТЕЛЕПОРТОМ"
+  UI.pickBtn.BackgroundColor3=OFF_COLOR
  end
 end
 
-pickBtn.MouseButton1Click:Connect(function()
+UI.pickBtn.MouseButton1Click:Connect(function()
  remotePick=not remotePick
  remoteFails=0
  settings.remote=remotePick
  saveSettings()
- refreshPick()
+ UI.refreshPick()
 end)
 
-local function refreshBuff()
+UI.refreshBuff=function()
  if buffEnabled then
-  buffBtn.Text="АВТО-БАФФ: ВКЛ"
-  buffBtn.BackgroundColor3=ON_COLOR
+  UI.buffBtn.Text="АВТО-БАФФ: ВКЛ"
+  UI.buffBtn.BackgroundColor3=ON_COLOR
  else
-  buffBtn.Text="АВТО-БАФФ: ВЫКЛ"
-  buffBtn.BackgroundColor3=OFF_COLOR
+  UI.buffBtn.Text="АВТО-БАФФ: ВЫКЛ"
+  UI.buffBtn.BackgroundColor3=OFF_COLOR
  end
 end
 
-buffBtn.MouseButton1Click:Connect(function()
+UI.buffBtn.MouseButton1Click:Connect(function()
  buffEnabled=not buffEnabled
  settings.buff=buffEnabled
  saveSettings()
- refreshBuff()
+ UI.refreshBuff()
 end)
 
-local function refreshBuffPick()
- buffLabel.Text="БАФФ: "..(buffPick>3 and "RND" or buffPick)
+UI.refreshBuffPick=function()
+ UI.buffLabel.Text="БАФФ: "..(buffPick>3 and "RND" or buffPick)
 end
 
 local function changeBuffPick(value)
  buffPick=math.clamp(value,1,4)
  settings.buffPick=buffPick
  saveSettings()
- refreshBuffPick()
+ UI.refreshBuffPick()
 end
 
-buffMinus.MouseButton1Click:Connect(function()
+UI.buffMinus.MouseButton1Click:Connect(function()
  changeBuffPick(buffPick-1)
 end)
 
-buffPlus.MouseButton1Click:Connect(function()
+UI.buffPlus.MouseButton1Click:Connect(function()
  changeBuffPick(buffPick+1)
 end)
 
-scanBtn.Text="СКАН ОКОН (отладка)"
-scanBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+UI.scanBtn.Text="СКАН ОКОН (отладка)"
+UI.scanBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
-scanBtn.MouseButton1Click:Connect(function()
+UI.scanBtn.MouseButton1Click:Connect(function()
  local ok,report=pcall(scanGuis)
  showReport(ok and report or ("ERR: "..tostring(report)))
 end)
@@ -2136,99 +2138,99 @@ local function round2(value)
  return math.floor(value*100+.5)/100
 end
 
-local function refreshTimings()
- keyLabel.Text="КЛАВИШИ: "..keyDelay
- cycLabel.Text="ЦИКЛ: "..cycleDelay
- clkLabel.Text="КЛИК: "..clickDelay
+UI.refreshTimings=function()
+ UI.keyLabel.Text="КЛАВИШИ: "..keyDelay
+ UI.cycLabel.Text="ЦИКЛ: "..cycleDelay
+ UI.clkLabel.Text="КЛИК: "..clickDelay
 end
 
-keyMinus.MouseButton1Click:Connect(function()
+UI.keyMinus.MouseButton1Click:Connect(function()
  keyDelay=math.max(0,round2(keyDelay-.05))
  settings.keyDelay=keyDelay
  saveSettings()
- refreshTimings()
+ UI.refreshTimings()
 end)
 
-keyPlus.MouseButton1Click:Connect(function()
+UI.keyPlus.MouseButton1Click:Connect(function()
  keyDelay=math.min(2,round2(keyDelay+.05))
  settings.keyDelay=keyDelay
  saveSettings()
- refreshTimings()
+ UI.refreshTimings()
 end)
 
-cycMinus.MouseButton1Click:Connect(function()
+UI.cycMinus.MouseButton1Click:Connect(function()
  cycleDelay=math.max(0,round2(cycleDelay-.05))
  settings.cycleDelay=cycleDelay
  saveSettings()
- refreshTimings()
+ UI.refreshTimings()
 end)
 
-cycPlus.MouseButton1Click:Connect(function()
+UI.cycPlus.MouseButton1Click:Connect(function()
  cycleDelay=math.min(3,round2(cycleDelay+.05))
  settings.cycleDelay=cycleDelay
  saveSettings()
- refreshTimings()
+ UI.refreshTimings()
 end)
 
-clkMinus.MouseButton1Click:Connect(function()
+UI.clkMinus.MouseButton1Click:Connect(function()
  clickDelay=math.max(.02,round2(clickDelay-.01))
  settings.clickDelay=clickDelay
  saveSettings()
- refreshTimings()
+ UI.refreshTimings()
 end)
 
-clkPlus.MouseButton1Click:Connect(function()
+UI.clkPlus.MouseButton1Click:Connect(function()
  clickDelay=math.min(1,round2(clickDelay+.01))
  settings.clickDelay=clickDelay
  saveSettings()
- refreshTimings()
+ UI.refreshTimings()
 end)
 
-local function refreshKeep()
+UI.refreshKeep=function()
  if keepDistEnabled then
-  keepBtn.Text="ОТСТУП ОТ МОБОВ: ВКЛ"
-  keepBtn.BackgroundColor3=ON_COLOR
+  UI.keepBtn.Text="ОТСТУП ОТ МОБОВ: ВКЛ"
+  UI.keepBtn.BackgroundColor3=ON_COLOR
  else
-  keepBtn.Text="ОТСТУП ОТ МОБОВ: ВЫКЛ"
-  keepBtn.BackgroundColor3=OFF_COLOR
+  UI.keepBtn.Text="ОТСТУП ОТ МОБОВ: ВЫКЛ"
+  UI.keepBtn.BackgroundColor3=OFF_COLOR
  end
 end
 
-keepBtn.MouseButton1Click:Connect(function()
+UI.keepBtn.MouseButton1Click:Connect(function()
  keepDistEnabled=not keepDistEnabled
  settings.keepDist=keepDistEnabled
  saveSettings()
- refreshKeep()
+ UI.refreshKeep()
 end)
 
-local function refreshKeepRadius()
- keepLabel.Text="РАДИУС: "..KEEP_RADIUS
+UI.refreshKeepRadius=function()
+ UI.keepLabel.Text="РАДИУС: "..KEEP_RADIUS
 end
 
-keepMinus.MouseButton1Click:Connect(function()
+UI.keepMinus.MouseButton1Click:Connect(function()
  KEEP_RADIUS=math.max(0,KEEP_RADIUS-2)
  settings.keepRadius=KEEP_RADIUS
  saveSettings()
- refreshKeepRadius()
+ UI.refreshKeepRadius()
 end)
 
-keepPlus.MouseButton1Click:Connect(function()
+UI.keepPlus.MouseButton1Click:Connect(function()
  KEEP_RADIUS=math.min(40,KEEP_RADIUS+2)
  settings.keepRadius=KEEP_RADIUS
  saveSettings()
- refreshKeepRadius()
+ UI.refreshKeepRadius()
 end)
 
-local function refreshCombo()
- comboBox.Text=skillKeysStr
+UI.refreshCombo=function()
+ UI.comboBox.Text=skillKeysStr
 end
 
-comboBtn.MouseButton1Click:Connect(function()
- local list,clean=parseSkillKeys(comboBox.Text)
+UI.comboBtn.MouseButton1Click:Connect(function()
+ local list,clean=parseSkillKeys(UI.comboBox.Text)
 
  if #list==0 then
   -- пусто или все клавиши не распознаны: возвращаем прежнее значение
-  refreshCombo()
+  UI.refreshCombo()
   return
  end
 
@@ -2236,20 +2238,20 @@ comboBtn.MouseButton1Click:Connect(function()
  skillKeysStr=clean
  settings.skillKeys=skillKeysStr
  saveSettings()
- refreshCombo()
+ UI.refreshCombo()
 end)
 
 local function wpName()
- local name=wpBox.Text:gsub("^%s+",""):gsub("%s+$","")
+ local name=UI.wpBox.Text:gsub("^%s+",""):gsub("%s+$","")
  if name=="" then name="P1" end
  return name
 end
 
-wpSaveBtn.MouseButton1Click:Connect(function()
+UI.wpSaveBtn.MouseButton1Click:Connect(function()
  local root=getRoot()
 
  if not root then
-  wpStatus.Text="Нет персонажа"
+  UI.wpStatus.Text="Нет персонажа"
   return
  end
 
@@ -2258,41 +2260,41 @@ wpSaveBtn.MouseButton1Click:Connect(function()
 
  settings.waypoints[name]={x=pos.X,y=pos.Y,z=pos.Z}
  saveSettings()
- wpStatus.Text="Сохранено: "..name
+ UI.wpStatus.Text="Сохранено: "..name
 end)
 
-wpGoBtn.MouseButton1Click:Connect(function()
+UI.wpGoBtn.MouseButton1Click:Connect(function()
  local root=getRoot()
  local entry=settings.waypoints[wpName()]
 
  if not root then
-  wpStatus.Text="Нет персонажа"
+  UI.wpStatus.Text="Нет персонажа"
   return
  end
 
  if not entry then
-  wpStatus.Text="Точка не найдена"
+  UI.wpStatus.Text="Точка не найдена"
   return
  end
 
  root.CFrame=CFrame.new(entry.x,entry.y,entry.z)
  root.AssemblyLinearVelocity=Vector3.zero
- wpStatus.Text="Телепорт: "..wpName()
+ UI.wpStatus.Text="Телепорт: "..wpName()
 end)
 
-wpDelBtn.MouseButton1Click:Connect(function()
+UI.wpDelBtn.MouseButton1Click:Connect(function()
  local name=wpName()
 
  if settings.waypoints[name] then
   settings.waypoints[name]=nil
   saveSettings()
-  wpStatus.Text="Удалено: "..name
+  UI.wpStatus.Text="Удалено: "..name
  else
-  wpStatus.Text="Точка не найдена"
+  UI.wpStatus.Text="Точка не найдена"
  end
 end)
 
-wpListBtn.MouseButton1Click:Connect(function()
+UI.wpListBtn.MouseButton1Click:Connect(function()
  local lines={}
 
  for name,pos in pairs(settings.waypoints) do
@@ -2309,21 +2311,21 @@ wpListBtn.MouseButton1Click:Connect(function()
  end
 end)
 
-local function refreshFollow()
+UI.refreshFollow=function()
  if followEnabled then
-  followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВКЛ"
-  followBtn.BackgroundColor3=ON_COLOR
+  UI.followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВКЛ"
+  UI.followBtn.BackgroundColor3=ON_COLOR
  else
-  followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВЫКЛ"
-  followBtn.BackgroundColor3=OFF_COLOR
+  UI.followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВЫКЛ"
+  UI.followBtn.BackgroundColor3=OFF_COLOR
  end
 end
 
-followBtn.MouseButton1Click:Connect(function()
+UI.followBtn.MouseButton1Click:Connect(function()
  followEnabled=not followEnabled
  settings.followEnabled=followEnabled
  saveSettings()
- refreshFollow()
+ UI.refreshFollow()
 
  -- переключение режима: пересчитать цель/движение заново
  tpTarget=nil
@@ -2331,9 +2333,9 @@ followBtn.MouseButton1Click:Connect(function()
  winPos=nil
 end)
 
-followSaveBtn.MouseButton1Click:Connect(function()
- followName=followBox.Text:gsub("^%s+",""):gsub("%s+$","")
- followBox.Text=followName
+UI.followSaveBtn.MouseButton1Click:Connect(function()
+ followName=UI.followBox.Text:gsub("^%s+",""):gsub("%s+$","")
+ UI.followBox.Text=followName
  settings.followName=followName
  saveSettings()
 
@@ -2341,105 +2343,105 @@ followSaveBtn.MouseButton1Click:Connect(function()
  winPos=nil
 end)
 
-local function refreshAggro()
- aggroLabel.Text="АГРО: "..AGGRO_RADIUS
+UI.refreshAggro=function()
+ UI.aggroLabel.Text="АГРО: "..AGGRO_RADIUS
 end
 
-aggroMinus.MouseButton1Click:Connect(function()
+UI.aggroMinus.MouseButton1Click:Connect(function()
  AGGRO_RADIUS=math.max(5,AGGRO_RADIUS-5)
  settings.aggroRadius=AGGRO_RADIUS
  saveSettings()
- refreshAggro()
+ UI.refreshAggro()
 end)
 
-aggroPlus.MouseButton1Click:Connect(function()
+UI.aggroPlus.MouseButton1Click:Connect(function()
  AGGRO_RADIUS=math.min(150,AGGRO_RADIUS+5)
  settings.aggroRadius=AGGRO_RADIUS
  saveSettings()
- refreshAggro()
+ UI.refreshAggro()
 end)
 
-local function refreshNoclip()
+UI.refreshNoclip=function()
  if noclipEnabled then
-  noclipBtn.Text="NOCLIP: ON"
-  noclipBtn.BackgroundColor3=ON_COLOR
+  UI.noclipBtn.Text="NOCLIP: ON"
+  UI.noclipBtn.BackgroundColor3=ON_COLOR
  else
-  noclipBtn.Text="NOCLIP: OFF"
-  noclipBtn.BackgroundColor3=OFF_COLOR
+  UI.noclipBtn.Text="NOCLIP: OFF"
+  UI.noclipBtn.BackgroundColor3=OFF_COLOR
  end
 end
 
-noclipBtn.MouseButton1Click:Connect(function()
+UI.noclipBtn.MouseButton1Click:Connect(function()
  noclipEnabled=not noclipEnabled
  settings.noclip=noclipEnabled
  saveSettings()
- refreshNoclip()
+ UI.refreshNoclip()
 
  if on then
   setNoclip(noclipEnabled or autoNoclip)
  end
 end)
 
-local function refreshAim()
+UI.refreshAim=function()
  if aimEnabled then
-  aimBtn.Text="AIM: ON (hold Ctrl)"
-  aimBtn.BackgroundColor3=ON_COLOR
+  UI.aimBtn.Text="AIM: ON (hold Ctrl)"
+  UI.aimBtn.BackgroundColor3=ON_COLOR
  else
-  aimBtn.Text="AIM: OFF"
-  aimBtn.BackgroundColor3=OFF_COLOR
+  UI.aimBtn.Text="AIM: OFF"
+  UI.aimBtn.BackgroundColor3=OFF_COLOR
  end
 end
 
-aimBtn.MouseButton1Click:Connect(function()
+UI.aimBtn.MouseButton1Click:Connect(function()
  aimEnabled=not aimEnabled
  settings.aim=aimEnabled
  saveSettings()
- refreshAim()
+ UI.refreshAim()
 end)
 
-local function refreshStuck()
+UI.refreshStuck=function()
  if antiStuckEnabled then
-  stuckBtn.Text="Антизастревание: ВКЛ"
-  stuckBtn.BackgroundColor3=ON_COLOR
+  UI.stuckBtn.Text="Антизастревание: ВКЛ"
+  UI.stuckBtn.BackgroundColor3=ON_COLOR
  else
-  stuckBtn.Text="Антизастревание: ВЫКЛ"
-  stuckBtn.BackgroundColor3=OFF_COLOR
+  UI.stuckBtn.Text="Антизастревание: ВЫКЛ"
+  UI.stuckBtn.BackgroundColor3=OFF_COLOR
  end
 end
 
-stuckBtn.MouseButton1Click:Connect(function()
+UI.stuckBtn.MouseButton1Click:Connect(function()
  antiStuckEnabled=not antiStuckEnabled
  settings.antiStuck=antiStuckEnabled
  saveSettings()
- refreshStuck()
+ UI.refreshStuck()
 
  if not antiStuckEnabled then
   endAuto()
  end
 end)
 
-startBtn.MouseButton1Click:Connect(function()
+UI.startBtn.MouseButton1Click:Connect(function()
  if on then return end
  startFarm()
 end)
 
-refreshSpeed()
-refreshHeight()
-refreshDist()
-refreshNoclip()
-refreshAim()
-refreshStuck()
-refreshSlot()
-refreshMode()
-refreshPick()
-refreshBuff()
-refreshBuffPick()
-refreshTimings()
-refreshKeep()
-refreshKeepRadius()
-refreshCombo()
-refreshFollow()
-refreshAggro()
+UI.refreshSpeed()
+UI.refreshHeight()
+UI.refreshDist()
+UI.refreshNoclip()
+UI.refreshAim()
+UI.refreshStuck()
+UI.refreshSlot()
+UI.refreshMode()
+UI.refreshPick()
+UI.refreshBuff()
+UI.refreshBuffPick()
+UI.refreshTimings()
+UI.refreshKeep()
+UI.refreshKeepRadius()
+UI.refreshCombo()
+UI.refreshFollow()
+UI.refreshAggro()
 
 startFarm()
 ]==]
@@ -2451,8 +2453,8 @@ local BOOT_TEMPLATE=%s
 local env=(getgenv and getgenv()) or _G
 
 if env.AutoFarmVersion then
- if env.AutoFarmVersion>16 then return end
- if env.AutoFarmVersion==16 and env.AutoFarmJob==game.JobId then return end
+ if env.AutoFarmVersion>17 then return end
+ if env.AutoFarmVersion==17 and env.AutoFarmJob==game.JobId then return end
 end
 
 local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
