@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=19
+local VERSION=20
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -40,7 +40,8 @@ local settings={
  followName="",   -- ник/имя игрока, за которым следовать
  aggroRadius=40,  -- в режиме следования: мобы ближе этого радиуса - атакуем, иначе просто идём за игроком
  tpMaxJump=0,     -- 0 = в режиме телепорта скачок всегда мгновенный; >0 = подбегать, если дальше этого (studs)
- hitboxY=0        -- точка прицела (клик, наведение курсора и камеры) смещена от центра моба на столько studs по высоте
+ hitboxY=0,       -- точка прицела (клик, наведение курсора и камеры) смещена от центра моба на столько studs по высоте
+ itemPriority=""  -- приоритет предметов через запятую, лучший первым (пусто = обычный слот из меню SLOT)
 }
 
 local function loadSettings()
@@ -95,6 +96,10 @@ local function loadSettings()
  settings.aggroRadius=math.clamp(settings.aggroRadius,5,150)
  settings.tpMaxJump=math.clamp(settings.tpMaxJump,0,300)
  settings.hitboxY=math.clamp(settings.hitboxY,-20,20)
+
+ if type(settings.itemPriority)~="string" then
+  settings.itemPriority=""
+ end
 
  for key,value in pairs(settings.slotTools) do
   if type(value)~="string" then
@@ -234,6 +239,23 @@ local NOCLIP_TIME=2       -- сколько секунд авто-noclip дер�
 local REPOSITION_DIST=6   -- телепорт снова, только если ушли дальше от точки (studs)
 local TP_MAX_JUMP=settings.tpMaxJump -- 0 = всегда мгновенный скачок; >0 = подбегать, если дальше (кнопками в меню)
 local HITBOX_Y=settings.hitboxY -- точка прицела: смещение по высоте от центра моба (studs)
+
+-- Разбирает "Inferno,Broken,Kitsune" в список ключевых слов по приоритету
+-- (первое важнее). Пустая строка - список пуст, тогда используется обычный
+-- слот (SLOT) вместо поиска по приоритету.
+local function parseItemPriority(text)
+ local list={}
+
+ for token in text:gmatch("[^,]+") do
+  token=token:gsub("^%s+",""):gsub("%s+$","")
+  if token~="" then table.insert(list,token) end
+ end
+
+ return list
+end
+
+local itemPriority=settings.itemPriority           -- строка, как в поле меню
+local itemPriorityList=parseItemPriority(itemPriority) -- тот же список, разобранный
 local TARGET_TIMEOUT=25   -- если моб не умирает столько секунд, берём другого (0 = выключено)
 local followEnabled=settings.followEnabled -- следовать за игроком, кнопка в меню
 local followName=settings.followName       -- ник/имя игрока
@@ -361,7 +383,7 @@ body.Size=UDim2.new(1,0,0,210)
 body.BackgroundTransparency=1
 body.BorderSizePixel=0
 body.ScrollBarThickness=4
-body.CanvasSize=UDim2.new(0,0,0,910)
+body.CanvasSize=UDim2.new(0,0,0,940)
 
 local UI={}
 
@@ -502,6 +524,20 @@ UI.aggroMinus,UI.aggroLabel,UI.aggroPlus=makeRow(780)
 local tpjMinus,tpjLabel,tpjPlus=makeRow(810)
 local hbMinus,hbLabel,hbPlus=makeRow(840)
 
+local prioBox=Instance.new("TextBox",body)
+prioBox.Size=UDim2.new(1,-10,0,26)
+prioBox.Position=UDim2.fromOffset(5,870)
+prioBox.Text=itemPriority
+prioBox.PlaceholderText="Inferno,Broken,Kitsune"
+prioBox.ClearTextOnFocus=false
+prioBox.TextColor3=Color3.new(1,1,1)
+prioBox.BackgroundColor3=Color3.fromRGB(25,25,33)
+prioBox.TextSize=12
+
+local prioBtn=makeToggle(900)
+prioBtn.Text="СОХРАНИТЬ ПРИОРИТЕТ"
+prioBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
 UI.startBtn=Instance.new("TextButton",f)
 UI.startBtn.Size=UDim2.fromOffset(75,32)
 UI.startBtn.Position=UDim2.fromOffset(5,280)
@@ -613,6 +649,82 @@ local function waitTool(timeout)
  end
 
  return nil
+end
+
+-- Ищет среди надетого предмета и рюкзака лучший по приоритетному списку:
+-- идёт по списку сверху вниз и возвращает первый предмет, чьё имя
+-- содержит очередное ключевое слово (без учёта регистра).
+local function findBestItem()
+ if #itemPriorityList==0 then return nil end
+
+ local c=me.Character
+ local backpack=me:FindFirstChildOfClass("Backpack")
+ local pool={}
+
+ if c then
+  for _,tool in ipairs(c:GetChildren()) do
+   if tool:IsA("Tool") then table.insert(pool,tool) end
+  end
+ end
+
+ if backpack then
+  for _,tool in ipairs(backpack:GetChildren()) do
+   if tool:IsA("Tool") then table.insert(pool,tool) end
+  end
+ end
+
+ for _,keyword in ipairs(itemPriorityList) do
+  local lower=keyword:lower()
+
+  for _,tool in ipairs(pool) do
+   if tool.Name:lower():find(lower,1,true) then
+    return tool
+   end
+  end
+ end
+
+ return nil
+end
+
+-- Держит в руках самый приоритетный владеемый предмет (вместо фиксированного
+-- слота): если найден лучший, чем в руках сейчас, переключается на него.
+local function ensureBestItem()
+ if slotBusy or not on then return end
+ if os.clock()-startedAt<3 then return end
+
+ local c=me.Character
+ local hum=c and c:FindFirstChildOfClass("Humanoid")
+ if not hum or hum.Health<=0 then return end
+
+ local best=findBestItem()
+ if not best then return end
+
+ local current=equippedTool()
+ if current==best then return end
+ if os.clock()-lastEquipAt<2.5 then return end
+
+ slotBusy=true
+ lastEquipAt=os.clock()
+ status.Text="EQUIP "..best.Name
+
+ pcall(function()
+  hum:EquipTool(best)
+ end)
+
+ task.wait(.3)
+
+ slotBusy=false
+ if on then status.Text="AUTO FARM ON" end
+end
+
+-- Выбирает способ удержания предмета: по приоритету, если он задан в меню,
+-- иначе обычный фиксированный слот (SLOT)
+local function ensureItem()
+ if #itemPriorityList>0 then
+  ensureBestItem()
+ else
+  ensureSlot()
+ end
 end
 
 -- Держим нужный слот в руках. Чтобы не "мигать" (надел-снял):
@@ -1042,7 +1154,7 @@ local function unlockDoors()
 
  if on then
   doorDone=true
-  ensureSlot()
+  ensureItem()
   task.wait(.2)
  end
 
@@ -1807,7 +1919,7 @@ local function startFarm()
  task.spawn(function()
   while on and myRun==runId do
    if not interacting then
-    ensureSlot()
+    ensureItem()
    end
 
    task.wait(1)
@@ -1914,7 +2026,7 @@ me.CharacterAdded:Connect(function()
    task.wait(1.5)
 
    if on and version==characterVersion then
-    ensureSlot()
+    ensureItem()
    end
   end)
  end
@@ -2373,6 +2485,14 @@ local function refreshHitbox()
  hbLabel.Text="ХИТБОКС Y: "..HITBOX_Y
 end
 
+prioBtn.MouseButton1Click:Connect(function()
+ itemPriority=prioBox.Text
+ itemPriorityList=parseItemPriority(itemPriority)
+ settings.itemPriority=itemPriority
+ saveSettings()
+ prioBox.Text=itemPriority
+end)
+
 hbMinus.MouseButton1Click:Connect(function()
  HITBOX_Y=math.max(-20,HITBOX_Y-1)
  settings.hitboxY=HITBOX_Y
@@ -2509,8 +2629,8 @@ local BOOT_TEMPLATE=%s
 local env=(getgenv and getgenv()) or _G
 
 if env.AutoFarmVersion then
- if env.AutoFarmVersion>19 then return end
- if env.AutoFarmVersion==19 and env.AutoFarmJob==game.JobId then return end
+ if env.AutoFarmVersion>20 then return end
+ if env.AutoFarmVersion==20 and env.AutoFarmJob==game.JobId then return end
 end
 
 local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
