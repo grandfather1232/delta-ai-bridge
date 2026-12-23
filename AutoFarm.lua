@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=17
+local VERSION=18
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -38,7 +38,8 @@ local settings={
  waypoints={},    -- сохранённые точки карты: имя -> {x=,y=,z=}
  followEnabled=false, -- следовать за игроком, кнопка в меню
  followName="",   -- ник/имя игрока, за которым следовать
- aggroRadius=40   -- в режиме следования: мобы ближе этого радиуса - атакуем, иначе просто идём за игроком
+ aggroRadius=40,  -- в режиме следования: мобы ближе этого радиуса - атакуем, иначе просто идём за игроком
+ tpMaxJump=0      -- 0 = в режиме телепорта скачок всегда мгновенный; >0 = подбегать, если дальше этого (studs)
 }
 
 local function loadSettings()
@@ -91,6 +92,7 @@ local function loadSettings()
  end
 
  settings.aggroRadius=math.clamp(settings.aggroRadius,5,150)
+ settings.tpMaxJump=math.clamp(settings.tpMaxJump,0,300)
 
  for key,value in pairs(settings.slotTools) do
   if type(value)~="string" then
@@ -228,7 +230,7 @@ local CHECK_WINDOW=.4     -- как часто сверяем пройденны
 local MIN_PROGRESS=.5     -- прошли меньше этой доли ожидаемого пути = застряли
 local NOCLIP_TIME=2       -- сколько секунд авто-noclip держится после включения
 local REPOSITION_DIST=6   -- телепорт снова, только если ушли дальше от точки (studs)
-local TP_MAX_JUMP=25      -- в режиме телепорта: мгновенный скачок только на такое расстояние; дальше - подбег
+local TP_MAX_JUMP=settings.tpMaxJump -- 0 = всегда мгновенный скачок; >0 = подбегать, если дальше (кнопками в меню)
 local TARGET_TIMEOUT=25   -- если моб не умирает столько секунд, берём другого (0 = выключено)
 local followEnabled=settings.followEnabled -- следовать за игроком, кнопка в меню
 local followName=settings.followName       -- ник/имя игрока
@@ -356,7 +358,7 @@ body.Size=UDim2.new(1,0,0,210)
 body.BackgroundTransparency=1
 body.BorderSizePixel=0
 body.ScrollBarThickness=4
-body.CanvasSize=UDim2.new(0,0,0,850)
+body.CanvasSize=UDim2.new(0,0,0,880)
 
 local UI={}
 
@@ -494,6 +496,7 @@ UI.followSaveBtn.Text="СОХРАНИТЬ ИГРОКА"
 UI.followSaveBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
 UI.aggroMinus,UI.aggroLabel,UI.aggroPlus=makeRow(780)
+local tpjMinus,tpjLabel,tpjPlus=makeRow(810)
 
 UI.startBtn=Instance.new("TextButton",f)
 UI.startBtn.Size=UDim2.fromOffset(75,32)
@@ -1391,7 +1394,7 @@ local function glideStep(dt)
  -- "кикать" позицию обратно (поэтому раньше вдалеке телепорт как будто
  -- не срабатывал). Вместо одного огромного скачка подбегаем на скорости
  -- MOVE_SPEED и телепортируемся только на последнем, уже безопасном участке.
- if teleportMode and dist<=TP_MAX_JUMP then
+ if teleportMode and (TP_MAX_JUMP<=0 or dist<=TP_MAX_JUMP) then
   gliding=false
   endAuto()
   root.CFrame=CFrame.lookAt(desired,t.Position)
@@ -2347,6 +2350,28 @@ UI.refreshAggro=function()
  UI.aggroLabel.Text="АГРО: "..AGGRO_RADIUS
 end
 
+local function refreshTpJump()
+ if TP_MAX_JUMP<=0 then
+  tpjLabel.Text="TP ПРЫЖОК: ВСЕГДА"
+ else
+  tpjLabel.Text="TP ПРЫЖОК: "..TP_MAX_JUMP
+ end
+end
+
+tpjMinus.MouseButton1Click:Connect(function()
+ TP_MAX_JUMP=math.max(0,TP_MAX_JUMP-5)
+ settings.tpMaxJump=TP_MAX_JUMP
+ saveSettings()
+ refreshTpJump()
+end)
+
+tpjPlus.MouseButton1Click:Connect(function()
+ TP_MAX_JUMP=math.min(300,TP_MAX_JUMP+5)
+ settings.tpMaxJump=TP_MAX_JUMP
+ saveSettings()
+ refreshTpJump()
+end)
+
 UI.aggroMinus.MouseButton1Click:Connect(function()
  AGGRO_RADIUS=math.max(5,AGGRO_RADIUS-5)
  settings.aggroRadius=AGGRO_RADIUS
@@ -2442,6 +2467,7 @@ UI.refreshKeepRadius()
 UI.refreshCombo()
 UI.refreshFollow()
 UI.refreshAggro()
+refreshTpJump()
 
 startFarm()
 ]==]
@@ -2453,8 +2479,8 @@ local BOOT_TEMPLATE=%s
 local env=(getgenv and getgenv()) or _G
 
 if env.AutoFarmVersion then
- if env.AutoFarmVersion>17 then return end
- if env.AutoFarmVersion==17 and env.AutoFarmJob==game.JobId then return end
+ if env.AutoFarmVersion>18 then return end
+ if env.AutoFarmVersion==18 and env.AutoFarmJob==game.JobId then return end
 end
 
 local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
