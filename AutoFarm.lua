@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=19
+local VERSION=20
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -39,8 +39,7 @@ local settings={
  followEnabled=false, -- следовать за игроком, кнопка в меню
  followName="",   -- ник/имя игрока, за которым следовать
  aggroRadius=40,  -- в режиме следования: мобы ближе этого радиуса - атакуем, иначе просто идём за игроком
- tpMaxJump=0,     -- 0 = в режиме телепорта скачок всегда мгновенный; >0 = подбегать, если дальше этого (studs)
- hitboxY=0        -- точка прицела (клик, наведение курсора и камеры) смещена от центра моба на столько studs по высоте
+ tpMaxJump=0      -- 0 = в режиме телепорта скачок всегда мгновенный; >0 = подбегать, если дальше этого (studs)
 }
 
 local function loadSettings()
@@ -94,7 +93,6 @@ local function loadSettings()
 
  settings.aggroRadius=math.clamp(settings.aggroRadius,5,150)
  settings.tpMaxJump=math.clamp(settings.tpMaxJump,0,300)
- settings.hitboxY=math.clamp(settings.hitboxY,-20,20)
 
  for key,value in pairs(settings.slotTools) do
   if type(value)~="string" then
@@ -233,7 +231,6 @@ local MIN_PROGRESS=.5     -- прошли меньше этой доли ожи�
 local NOCLIP_TIME=2       -- сколько секунд авто-noclip держится после включения
 local REPOSITION_DIST=6   -- телепорт снова, только если ушли дальше от точки (studs)
 local TP_MAX_JUMP=settings.tpMaxJump -- 0 = всегда мгновенный скачок; >0 = подбегать, если дальше (кнопками в меню)
-local HITBOX_Y=settings.hitboxY -- точка прицела: смещение по высоте от центра моба (studs)
 local TARGET_TIMEOUT=25   -- если моб не умирает столько секунд, берём другого (0 = выключено)
 local followEnabled=settings.followEnabled -- следовать за игроком, кнопка в меню
 local followName=settings.followName       -- ник/имя игрока
@@ -361,7 +358,7 @@ body.Size=UDim2.new(1,0,0,210)
 body.BackgroundTransparency=1
 body.BorderSizePixel=0
 body.ScrollBarThickness=4
-body.CanvasSize=UDim2.new(0,0,0,910)
+body.CanvasSize=UDim2.new(0,0,0,880)
 
 local UI={}
 
@@ -500,7 +497,6 @@ UI.followSaveBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
 UI.aggroMinus,UI.aggroLabel,UI.aggroPlus=makeRow(780)
 local tpjMinus,tpjLabel,tpjPlus=makeRow(810)
-local hbMinus,hbLabel,hbPlus=makeRow(840)
 
 UI.startBtn=Instance.new("TextButton",f)
 UI.startBtn.Size=UDim2.fromOffset(75,32)
@@ -569,19 +565,12 @@ local function cursorFree()
 end
 
 -- Экранная точка цели; без цели - текущая позиция курсора
--- Точка прицела на мобе: центр HumanoidRootPart + смещение HITBOX_Y.
--- Если клики/способности попадают мимо (хитбокс выше или ниже центра
--- модели), это смещение можно подвинуть в меню.
-local function hitboxPoint(t)
- return t.Position+Vector3.new(0,HITBOX_Y,0)
-end
-
 local function aimXY()
  local cam=workspace.CurrentCamera
  local t=target and target:FindFirstChild("HumanoidRootPart")
 
  if cam and t then
-  local p=cam:WorldToViewportPoint(hitboxPoint(t))
+  local p=cam:WorldToViewportPoint(t.Position)
   return p.X,p.Y
  end
 
@@ -1869,7 +1858,7 @@ local function startFarm()
   local t=mobRoot(target)
 
   if cam and t then
-   cam.CFrame=CFrame.lookAt(cam.CFrame.Position,hitboxPoint(t))
+   cam.CFrame=CFrame.lookAt(cam.CFrame.Position,t.Position)
   end
  end)
 
@@ -2018,6 +2007,8 @@ UI.heightMinus.MouseButton1Click:Connect(function()
  settings.height=OFFSET_Y
  saveSettings()
  UI.refreshHeight()
+ tpTarget=nil
+ winPos=nil
 end)
 
 UI.heightPlus.MouseButton1Click:Connect(function()
@@ -2025,6 +2016,8 @@ UI.heightPlus.MouseButton1Click:Connect(function()
  settings.height=OFFSET_Y
  saveSettings()
  UI.refreshHeight()
+ tpTarget=nil
+ winPos=nil
 end)
 
 UI.distMinus.MouseButton1Click:Connect(function()
@@ -2032,6 +2025,8 @@ UI.distMinus.MouseButton1Click:Connect(function()
  settings.dist=OFFSET_DIST
  saveSettings()
  UI.refreshDist()
+ tpTarget=nil
+ winPos=nil
 end)
 
 UI.distPlus.MouseButton1Click:Connect(function()
@@ -2039,6 +2034,8 @@ UI.distPlus.MouseButton1Click:Connect(function()
  settings.dist=OFFSET_DIST
  saveSettings()
  UI.refreshDist()
+ tpTarget=nil
+ winPos=nil
 end)
 
 UI.refreshSlot=function()
@@ -2226,6 +2223,8 @@ UI.keepMinus.MouseButton1Click:Connect(function()
  settings.keepRadius=KEEP_RADIUS
  saveSettings()
  UI.refreshKeepRadius()
+ tpTarget=nil
+ winPos=nil
 end)
 
 UI.keepPlus.MouseButton1Click:Connect(function()
@@ -2233,6 +2232,8 @@ UI.keepPlus.MouseButton1Click:Connect(function()
  settings.keepRadius=KEEP_RADIUS
  saveSettings()
  UI.refreshKeepRadius()
+ tpTarget=nil
+ winPos=nil
 end)
 
 UI.refreshCombo=function()
@@ -2369,24 +2370,6 @@ local function refreshTpJump()
  end
 end
 
-local function refreshHitbox()
- hbLabel.Text="ХИТБОКС Y: "..HITBOX_Y
-end
-
-hbMinus.MouseButton1Click:Connect(function()
- HITBOX_Y=math.max(-20,HITBOX_Y-1)
- settings.hitboxY=HITBOX_Y
- saveSettings()
- refreshHitbox()
-end)
-
-hbPlus.MouseButton1Click:Connect(function()
- HITBOX_Y=math.min(20,HITBOX_Y+1)
- settings.hitboxY=HITBOX_Y
- saveSettings()
- refreshHitbox()
-end)
-
 tpjMinus.MouseButton1Click:Connect(function()
  TP_MAX_JUMP=math.max(0,TP_MAX_JUMP-5)
  settings.tpMaxJump=TP_MAX_JUMP
@@ -2497,7 +2480,6 @@ UI.refreshCombo()
 UI.refreshFollow()
 UI.refreshAggro()
 refreshTpJump()
-refreshHitbox()
 
 startFarm()
 ]==]
@@ -2509,8 +2491,8 @@ local BOOT_TEMPLATE=%s
 local env=(getgenv and getgenv()) or _G
 
 if env.AutoFarmVersion then
- if env.AutoFarmVersion>19 then return end
- if env.AutoFarmVersion==19 and env.AutoFarmJob==game.JobId then return end
+ if env.AutoFarmVersion>20 then return end
+ if env.AutoFarmVersion==20 and env.AutoFarmJob==game.JobId then return end
 end
 
 local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
