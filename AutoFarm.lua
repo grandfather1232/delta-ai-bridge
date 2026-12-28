@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=20
+local VERSION=21
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -39,7 +39,8 @@ local settings={
  followEnabled=false, -- следовать за игроком, кнопка в меню
  followName="",   -- ник/имя игрока, за которым следовать
  aggroRadius=40,  -- в режиме следования: мобы ближе этого радиуса - атакуем, иначе просто идём за игроком
- tpMaxJump=0      -- 0 = в режиме телепорта скачок всегда мгновенный; >0 = подбегать, если дальше этого (studs)
+ tpMaxJump=0,     -- 0 = в режиме телепорта скачок всегда мгновенный; >0 = подбегать, если дальше этого (studs)
+ eventStages=""   -- точки подземелья по порядку, через запятую (имя содержит...), пусто = выключено
 }
 
 local function loadSettings()
@@ -93,6 +94,10 @@ local function loadSettings()
 
  settings.aggroRadius=math.clamp(settings.aggroRadius,5,150)
  settings.tpMaxJump=math.clamp(settings.tpMaxJump,0,300)
+
+ if type(settings.eventStages)~="string" then
+  settings.eventStages=""
+ end
 
  for key,value in pairs(settings.slotTools) do
   if type(value)~="string" then
@@ -237,6 +242,22 @@ local followName=settings.followName       -- ник/имя игрока
 local AGGRO_RADIUS=settings.aggroRadius    -- радиус, в котором мобы важнее слежения за игроком
 local followTarget=nil                     -- HumanoidRootPart игрока, за которым идём сейчас
 
+-- Разбирает "Lever,Switch,Altar" в список подстрок по порядку (нижний регистр)
+local function parseStages(text)
+ local list={}
+
+ for token in text:gmatch("[^,]+") do
+  token=token:gsub("^%s+",""):gsub("%s+$","")
+  if token~="" then table.insert(list,token:lower()) end
+ end
+
+ return list
+end
+
+local eventStagesStr=settings.eventStages      -- строка, как в поле меню
+local eventStages=parseStages(eventStagesStr)  -- тот же список, разобранный
+local eventIndex=1                             -- какой этап сейчас проходим
+
 local tpTarget=nil
 local lastTP=0
 local lostAt=0
@@ -358,7 +379,7 @@ body.Size=UDim2.new(1,0,0,210)
 body.BackgroundTransparency=1
 body.BorderSizePixel=0
 body.ScrollBarThickness=4
-body.CanvasSize=UDim2.new(0,0,0,880)
+body.CanvasSize=UDim2.new(0,0,0,940)
 
 local UI={}
 
@@ -498,6 +519,26 @@ UI.followSaveBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 UI.aggroMinus,UI.aggroLabel,UI.aggroPlus=makeRow(780)
 local tpjMinus,tpjLabel,tpjPlus=makeRow(810)
 
+-- Этапы прохождения подземелья: список имён объектов по порядку
+UI.stageBox=Instance.new("TextBox",body)
+UI.stageBox.Size=UDim2.new(1,-10,0,26)
+UI.stageBox.Position=UDim2.fromOffset(5,840)
+UI.stageBox.Text=eventStagesStr
+UI.stageBox.PlaceholderText="Lever,Switch,Altar"
+UI.stageBox.ClearTextOnFocus=false
+UI.stageBox.TextColor3=Color3.new(1,1,1)
+UI.stageBox.BackgroundColor3=Color3.fromRGB(25,25,33)
+UI.stageBox.TextSize=12
+
+UI.stageBtn=makeToggle(870)
+UI.stageBtn.Text="СОХРАНИТЬ ЭТАПЫ"
+UI.stageBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
+UI.scanPromptsBtn=makeToggle(900)
+UI.scanPromptsBtn.Text="СКАН ТОЧЕК (ProximityPrompt)"
+UI.scanPromptsBtn.TextSize=10
+UI.scanPromptsBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
 UI.startBtn=Instance.new("TextButton",f)
 UI.startBtn.Size=UDim2.fromOffset(75,32)
 UI.startBtn.Position=UDim2.fromOffset(5,280)
@@ -540,6 +581,91 @@ end
 local function getRoot()
  local c=me.Character
  return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+-- Универсальные точки прохождения подземелья (этапы), которые нужно
+-- активировать по порядку, одну группу за другой: например сначала все
+-- рычаги "Lever", потом "Switch", потом "Altar". Задаются в меню строкой
+-- через запятую; пока список пуст, этот блок ничего не делает.
+local function findEventPoints(substr)
+ local list={}
+
+ for _,obj in ipairs(workspace:GetDescendants()) do
+  if obj.Name:lower():find(substr,1,true) then
+   local prompt=obj:FindFirstChildWhichIsA("ProximityPrompt",true)
+   local part=obj:IsA("BasePart") and obj
+    or obj:FindFirstChildWhichIsA("BasePart",true)
+
+   if prompt and part and part:IsA("BasePart") and prompt.Enabled then
+    table.insert(list,{part=part,prompt=prompt})
+   end
+  end
+ end
+
+ return list
+end
+
+local function activateEventPoint(entry)
+ -- сначала пробуем на расстоянии, как с ключами и дверями
+ if remotePick and fireproximityprompt then
+  for attempt=1,2 do
+   if not on then return false end
+
+   pcall(function()
+    entry.prompt.HoldDuration=0
+    fireproximityprompt(entry.prompt)
+   end)
+
+   task.wait(.4)
+   if promptGone(entry) then return true end
+  end
+ end
+
+ -- запасной способ: телепорт к точке и удержание E
+ local root=getRoot()
+ if not root then return false end
+
+ interacting=true
+ root.CFrame=entry.part.CFrame*CFrame.new(0,2,0)
+ task.wait(.3)
+
+ for attempt=1,3 do
+  if not on then break end
+  holdE(1.5)
+  task.wait(.2)
+  if promptGone(entry) then break end
+ end
+
+ interacting=false
+ return promptGone(entry)
+end
+
+local function eventLoop(myRun)
+ while on and myRun==runId do
+  if #eventStages>0 and eventIndex<=#eventStages then
+   local substr=eventStages[eventIndex]
+   local points=findEventPoints(substr)
+
+   if #points>0 then
+    status.Text="EVENT "..eventIndex.."/"..#eventStages
+
+    local allDone=true
+
+    for _,entry in ipairs(points) do
+     if not on then break end
+     if not activateEventPoint(entry) then allDone=false end
+    end
+
+    if allDone then
+     eventIndex=eventIndex+1
+    end
+
+    if on then status.Text="AUTO FARM ON" end
+   end
+  end
+
+  task.wait(.5)
+ end
 end
 
 -- Текущая позиция курсора: клики идут туда, где он уже стоит
@@ -782,6 +908,7 @@ task.spawn(function()
     startedCount=startedCount+1
     keyDone=false
     doorDone=false
+    eventIndex=1
     target=nil
    end)
   end)
@@ -1891,6 +2018,7 @@ local function startFarm()
  task.spawn(retryLoop,myRun)
  task.spawn(buffLoop,myRun)
  task.spawn(keyDoorLoop,myRun)
+ task.spawn(eventLoop,myRun)
 end
 
 me.CharacterAdded:Connect(function()
@@ -2142,6 +2270,49 @@ UI.scanBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
 UI.scanBtn.MouseButton1Click:Connect(function()
  local ok,report=pcall(scanGuis)
+ showReport(ok and report or ("ERR: "..tostring(report)))
+end)
+
+local function refreshStages()
+ UI.stageBox.Text=eventStagesStr
+end
+
+UI.stageBtn.MouseButton1Click:Connect(function()
+ eventStagesStr=UI.stageBox.Text
+ eventStages=parseStages(eventStagesStr)
+ eventIndex=1
+ settings.eventStages=eventStagesStr
+ saveSettings()
+ refreshStages()
+end)
+
+-- Список всех ProximityPrompt в workspace (имя части, ActionText, ObjectText,
+-- включена ли) - чтобы подобрать точные имена для поля "ЭТАПЫ" выше
+local function scanPrompts()
+ local lines={}
+
+ for _,obj in ipairs(workspace:GetDescendants()) do
+  if obj:IsA("ProximityPrompt") then
+   local holder=obj.Parent
+   local name=holder and holder.Name or "?"
+
+   table.insert(lines,
+    name.." | on="..tostring(obj.Enabled)
+    .." | action='"..obj.ActionText.."' object='"..obj.ObjectText.."'")
+  end
+ end
+
+ table.sort(lines)
+
+ if #lines==0 then
+  return "ProximityPrompt не найдено."
+ end
+
+ return table.concat(lines,"\n")
+end
+
+UI.scanPromptsBtn.MouseButton1Click:Connect(function()
+ local ok,report=pcall(scanPrompts)
  showReport(ok and report or ("ERR: "..tostring(report)))
 end)
 
@@ -2480,6 +2651,7 @@ UI.refreshCombo()
 UI.refreshFollow()
 UI.refreshAggro()
 refreshTpJump()
+refreshStages()
 
 startFarm()
 ]==]
@@ -2491,8 +2663,8 @@ local BOOT_TEMPLATE=%s
 local env=(getgenv and getgenv()) or _G
 
 if env.AutoFarmVersion then
- if env.AutoFarmVersion>20 then return end
- if env.AutoFarmVersion==20 and env.AutoFarmJob==game.JobId then return end
+ if env.AutoFarmVersion>21 then return end
+ if env.AutoFarmVersion==21 and env.AutoFarmJob==game.JobId then return end
 end
 
 local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
