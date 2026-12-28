@@ -1,5 +1,5 @@
 local SCRIPT = [==[
-local VERSION=23
+local VERSION=19
 local env=(getgenv and getgenv()) or _G
 
 -- Останавливаем предыдущий экземпляр и помечаем, какая версия работает
@@ -40,17 +40,7 @@ local settings={
  followName="",   -- ник/имя игрока, за которым следовать
  aggroRadius=40,  -- в режиме следования: мобы ближе этого радиуса - атакуем, иначе просто идём за игроком
  tpMaxJump=0,     -- 0 = в режиме телепорта скачок всегда мгновенный; >0 = подбегать, если дальше этого (studs)
- eventStages="",  -- точки подземелья по порядку, через запятую (имя содержит...), пусто = выключено
- platformName="", -- имя платформы, на которую нужно встать, чтобы заспавнились мобы (пусто = выключено)
- platformWait=5,  -- сколько секунд стоять на платформе и ждать
- orbitEnabled=false, -- кружить вокруг моба вместо фиксированной точки
- orbitRadius=8,   -- радиус орбиты вокруг моба (studs)
- orbitSpeed=60,   -- скорость вращения вокруг моба (градусов/сек)
- retreatEnabled=false, -- отступать при низком HP
- retreatMode=false,    -- false = назад от моба, true = вниз (под карту)
- retreatHP=30,    -- при каком % HP начинать отступать
- retreatRecoverHP=80, -- при каком % HP возвращаться в бой
- retreatDist=15   -- на сколько studs отступать (назад) или вниз (под карту)
+ hitboxY=0        -- точка прицела (клик, наведение курсора и камеры) смещена от центра моба на столько studs по высоте
 }
 
 local function loadSettings()
@@ -104,21 +94,7 @@ local function loadSettings()
 
  settings.aggroRadius=math.clamp(settings.aggroRadius,5,150)
  settings.tpMaxJump=math.clamp(settings.tpMaxJump,0,300)
-
- if type(settings.eventStages)~="string" then
-  settings.eventStages=""
- end
-
- if type(settings.platformName)~="string" then
-  settings.platformName=""
- end
-
- settings.platformWait=math.clamp(settings.platformWait,1,60)
- settings.orbitRadius=math.clamp(settings.orbitRadius,2,60)
- settings.orbitSpeed=math.clamp(settings.orbitSpeed,5,360)
- settings.retreatHP=math.clamp(settings.retreatHP,5,90)
- settings.retreatRecoverHP=math.clamp(settings.retreatRecoverHP,10,100)
- settings.retreatDist=math.clamp(settings.retreatDist,5,200)
+ settings.hitboxY=math.clamp(settings.hitboxY,-20,20)
 
  for key,value in pairs(settings.slotTools) do
   if type(value)~="string" then
@@ -257,43 +233,12 @@ local MIN_PROGRESS=.5     -- прошли меньше этой доли ожи�
 local NOCLIP_TIME=2       -- сколько секунд авто-noclip держится после включения
 local REPOSITION_DIST=6   -- телепорт снова, только если ушли дальше от точки (studs)
 local TP_MAX_JUMP=settings.tpMaxJump -- 0 = всегда мгновенный скачок; >0 = подбегать, если дальше (кнопками в меню)
+local HITBOX_Y=settings.hitboxY -- точка прицела: смещение по высоте от центра моба (studs)
 local TARGET_TIMEOUT=25   -- если моб не умирает столько секунд, берём другого (0 = выключено)
 local followEnabled=settings.followEnabled -- следовать за игроком, кнопка в меню
 local followName=settings.followName       -- ник/имя игрока
 local AGGRO_RADIUS=settings.aggroRadius    -- радиус, в котором мобы важнее слежения за игроком
 local followTarget=nil                     -- HumanoidRootPart игрока, за которым идём сейчас
-
--- Разбирает "Lever,Switch,Altar" в список подстрок по порядку (нижний регистр)
-local function parseStages(text)
- local list={}
-
- for token in text:gmatch("[^,]+") do
-  token=token:gsub("^%s+",""):gsub("%s+$","")
-  if token~="" then table.insert(list,token:lower()) end
- end
-
- return list
-end
-
-local eventStagesStr=settings.eventStages      -- строка, как в поле меню
-local eventStages=parseStages(eventStagesStr)  -- тот же список, разобранный
-local eventIndex=1                             -- какой этап сейчас проходим
-
-local platformName=settings.platformName:lower() -- имя платформы (нижний регистр), пусто = выключено
-local platformWait=settings.platformWait         -- сколько секунд ждать на платформе
-local platformDone=false                         -- уже встали в этом подземелье
-
-local orbitEnabled=settings.orbitEnabled -- кружить вокруг моба, кнопка в меню
-local ORBIT_RADIUS=settings.orbitRadius  -- радиус орбиты (studs)
-local ORBIT_SPEED=settings.orbitSpeed    -- градусов в секунду
-local orbitAngle=math.random(0,359)      -- текущий угол на орбите
-
-local retreatEnabled=settings.retreatEnabled -- отступать при низком HP, кнопка в меню
-local retreatMode=settings.retreatMode       -- false = назад, true = вниз
-local RETREAT_HP=settings.retreatHP          -- % HP, при котором начинаем отступать
-local RETREAT_RECOVER_HP=settings.retreatRecoverHP -- % HP, при котором возвращаемся в бой
-local RETREAT_DIST=settings.retreatDist      -- studs назад/вниз
-local retreating=false                       -- сейчас в отступлении
 
 local tpTarget=nil
 local lastTP=0
@@ -416,7 +361,7 @@ body.Size=UDim2.new(1,0,0,210)
 body.BackgroundTransparency=1
 body.BorderSizePixel=0
 body.ScrollBarThickness=4
-body.CanvasSize=UDim2.new(0,0,0,1060)
+body.CanvasSize=UDim2.new(0,0,0,910)
 
 local UI={}
 
@@ -555,48 +500,7 @@ UI.followSaveBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
 
 UI.aggroMinus,UI.aggroLabel,UI.aggroPlus=makeRow(780)
 local tpjMinus,tpjLabel,tpjPlus=makeRow(810)
-
--- Этапы прохождения подземелья: список имён объектов по порядку
-UI.stageBox=Instance.new("TextBox",body)
-UI.stageBox.Size=UDim2.new(1,-10,0,26)
-UI.stageBox.Position=UDim2.fromOffset(5,840)
-UI.stageBox.Text=eventStagesStr
-UI.stageBox.PlaceholderText="Lever,Switch,Altar"
-UI.stageBox.ClearTextOnFocus=false
-UI.stageBox.TextColor3=Color3.new(1,1,1)
-UI.stageBox.BackgroundColor3=Color3.fromRGB(25,25,33)
-UI.stageBox.TextSize=12
-
-UI.stageBtn=makeToggle(870)
-UI.stageBtn.Text="СОХРАНИТЬ ЭТАПЫ"
-UI.stageBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
-
-UI.scanPromptsBtn=makeToggle(900)
-UI.scanPromptsBtn.Text="СКАН ТОЧЕК (ProximityPrompt)"
-UI.scanPromptsBtn.TextSize=10
-UI.scanPromptsBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
-
-UI.scanNearbyBtn=makeToggle(930)
-UI.scanNearbyBtn.Text="СКАН РЯДОМ (ближайшие части)"
-UI.scanNearbyBtn.TextSize=10
-UI.scanNearbyBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
-
--- Платформа: встать и подождать, пока заспавнятся мобы
-UI.platformBox=Instance.new("TextBox",body)
-UI.platformBox.Size=UDim2.new(1,-10,0,26)
-UI.platformBox.Position=UDim2.fromOffset(5,960)
-UI.platformBox.Text=settings.platformName
-UI.platformBox.PlaceholderText="имя платформы"
-UI.platformBox.ClearTextOnFocus=false
-UI.platformBox.TextColor3=Color3.new(1,1,1)
-UI.platformBox.BackgroundColor3=Color3.fromRGB(25,25,33)
-UI.platformBox.TextSize=12
-
-UI.platformBtn=makeToggle(990)
-UI.platformBtn.Text="СОХРАНИТЬ ПЛАТФОРМУ"
-UI.platformBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
-
-UI.platWaitMinus,UI.platWaitLabel,UI.platWaitPlus=makeRow(1020)
+local hbMinus,hbLabel,hbPlus=makeRow(840)
 
 UI.startBtn=Instance.new("TextButton",f)
 UI.startBtn.Size=UDim2.fromOffset(75,32)
@@ -642,137 +546,6 @@ local function getRoot()
  return c and c:FindFirstChild("HumanoidRootPart")
 end
 
--- Универсальные точки прохождения подземелья (этапы), которые нужно
--- активировать по порядку, одну группу за другой: например сначала все
--- рычаги "Lever", потом "Switch", потом "Altar". Задаются в меню строкой
--- через запятую; пока список пуст, этот блок ничего не делает.
-local function findEventPoints(substr)
- local list={}
-
- for _,obj in ipairs(workspace:GetDescendants()) do
-  if obj.Name:lower():find(substr,1,true) then
-   local prompt=obj:FindFirstChildWhichIsA("ProximityPrompt",true)
-   local part=obj:IsA("BasePart") and obj
-    or obj:FindFirstChildWhichIsA("BasePart",true)
-
-   if prompt and part and part:IsA("BasePart") and prompt.Enabled then
-    table.insert(list,{part=part,prompt=prompt})
-   end
-  end
- end
-
- return list
-end
-
-local function activateEventPoint(entry)
- -- сначала пробуем на расстоянии, как с ключами и дверями
- if remotePick and fireproximityprompt then
-  for attempt=1,2 do
-   if not on then return false end
-
-   pcall(function()
-    entry.prompt.HoldDuration=0
-    fireproximityprompt(entry.prompt)
-   end)
-
-   task.wait(.4)
-   if promptGone(entry) then return true end
-  end
- end
-
- -- запасной способ: телепорт к точке и удержание E
- local root=getRoot()
- if not root then return false end
-
- interacting=true
- root.CFrame=entry.part.CFrame*CFrame.new(0,2,0)
- task.wait(.3)
-
- for attempt=1,3 do
-  if not on then break end
-  holdE(1.5)
-  task.wait(.2)
-  if promptGone(entry) then break end
- end
-
- interacting=false
- return promptGone(entry)
-end
-
-local function eventLoop(myRun)
- while on and myRun==runId do
-  if #eventStages>0 and eventIndex<=#eventStages then
-   local substr=eventStages[eventIndex]
-   local points=findEventPoints(substr)
-
-   if #points>0 then
-    status.Text="EVENT "..eventIndex.."/"..#eventStages
-
-    local allDone=true
-
-    for _,entry in ipairs(points) do
-     if not on then break end
-     if not activateEventPoint(entry) then allDone=false end
-    end
-
-    if allDone then
-     eventIndex=eventIndex+1
-    end
-
-    if on then status.Text="AUTO FARM ON" end
-   end
-  end
-
-  task.wait(.5)
- end
-end
-
--- Платформа, на которую нужно встать, чтобы через время заспавнились мобы.
--- В отличие от этапов выше, тут нет ProximityPrompt - просто становимся
--- сверху на нужную деталь и ждём PLATFORM_WAIT секунд.
-local function findPlatform(substr)
- for _,obj in ipairs(workspace:GetDescendants()) do
-  if obj:IsA("BasePart") and obj.Name:lower():find(substr,1,true) then
-   return obj
-  end
- end
-
- return nil
-end
-
-local function platformLoop(myRun)
- while on and myRun==runId do
-  if platformName~="" and not platformDone then
-   local part=findPlatform(platformName)
-
-   if part then
-    local root=getRoot()
-
-    if root then
-     interacting=true
-     status.Text="GOING TO PLATFORM"
-
-     local top=part.Position+Vector3.new(0,part.Size.Y/2+3,0)
-     root.CFrame=CFrame.new(top)
-     root.AssemblyLinearVelocity=Vector3.zero
-     pcall(ensureHold,root)
-
-     status.Text="WAITING ON PLATFORM"
-     task.wait(platformWait)
-
-     pcall(releaseHold)
-     interacting=false
-    end
-
-    platformDone=true
-    if on then status.Text="AUTO FARM ON" end
-   end
-  end
-
-  task.wait(.5)
- end
-end
-
 -- Текущая позиция курсора: клики идут туда, где он уже стоит
 local function mouseXY()
  local m=UIS:GetMouseLocation()
@@ -796,12 +569,19 @@ local function cursorFree()
 end
 
 -- Экранная точка цели; без цели - текущая позиция курсора
+-- Точка прицела на мобе: центр HumanoidRootPart + смещение HITBOX_Y.
+-- Если клики/способности попадают мимо (хитбокс выше или ниже центра
+-- модели), это смещение можно подвинуть в меню.
+local function hitboxPoint(t)
+ return t.Position+Vector3.new(0,HITBOX_Y,0)
+end
+
 local function aimXY()
  local cam=workspace.CurrentCamera
  local t=target and target:FindFirstChild("HumanoidRootPart")
 
  if cam and t then
-  local p=cam:WorldToViewportPoint(t.Position)
+  local p=cam:WorldToViewportPoint(hitboxPoint(t))
   return p.X,p.Y
  end
 
@@ -1013,8 +793,6 @@ task.spawn(function()
     startedCount=startedCount+1
     keyDone=false
     doorDone=false
-    eventIndex=1
-    platformDone=false
     target=nil
    end)
   end)
@@ -1596,50 +1374,7 @@ end
 
 -- Плавное перемещение каждый кадр: маленькие шаги со скоростью MOVE_SPEED
 -- вместо одного далёкого телепорта. Когда дошли, ничего не пишем.
--- Орбита вокруг моба: вместо фиксированной точки (HEIGHT/DIST) персонаж
--- кружит вокруг цели на радиусе ORBIT_RADIUS, атакуя на ходу. Угол растёт
--- каждый кадр сам по себе, поэтому цель движения постоянно "уезжает" -
--- обычная логика gliding/ARRIVE_DIST для этого не подходит, движение
--- считается отдельно и включается, только когда glideStep ничего не делает.
-local function orbitStep(dt)
- if not orbitEnabled or not on or interacting or retreating then return end
-
- local t=mobRoot(target)
- if not t then return end
-
- local root=getRoot()
- if not root then return end
-
- orbitAngle=orbitAngle+ORBIT_SPEED*dt
- local rad=math.rad(orbitAngle)
- local flat=Vector3.new(math.cos(rad),0,math.sin(rad))
- local desired=applyKeepDistance(t.Position+flat*ORBIT_RADIUS+Vector3.new(0,OFFSET_Y,0))
-
- if noclipEnabled or autoNoclip then
-  pcall(ensureHold,root)
- else
-  pcall(releaseHold)
- end
-
- if teleportMode and (TP_MAX_JUMP<=0 or (root.Position-desired).Magnitude<=TP_MAX_JUMP) then
-  root.CFrame=CFrame.lookAt(desired,t.Position)
- else
-  local offset=desired-root.Position
-  local dist=offset.Magnitude
-
-  if dist>0.05 then
-   local step=math.min(dist,MOVE_SPEED*dt)
-   root.CFrame=CFrame.lookAt(root.Position+offset.Unit*step,t.Position)
-  else
-   root.CFrame=CFrame.lookAt(root.Position,t.Position)
-  end
- end
-
- root.AssemblyLinearVelocity=Vector3.zero
-end
-
 local function glideStep(dt)
- if orbitEnabled then return end
  if not gliding then return end
 
  local root=getRoot()
@@ -1687,5 +1422,1147 @@ local function glideStep(dt)
  root.AssemblyLinearVelocity=Vector3.zero
 end
 
--- Бьём сразу, как только есть цель (не ждём, пока дойдём), но не во время
--- отступления при низком HP и не когда орбита сама уже рулит движением
+-- Бьём сразу, как только есть цель (не ждём, пока дойдём)
+local function canAttack()
+ return target~=nil
+end
+
+-- Авто-выбор баффов/дебаффов после зачистки подземелья.
+-- Окно ищем по признакам: видимое ScreenGui в PlayerGui, где есть слово-подсказка
+-- (buff, choose, perk...) и не меньше 3 видимых кнопок. Выбор делаем клавишей 1-3,
+-- а если окно не закрылось, нажимаем саму кнопку.
+local BUFF_WORDS={
+ "buff","debuff","boon","blessing","curse","perk","augment","modifier",
+ "choose","select","upgrade",
+ "баф","дебаф","улучш","выбер","благослов","проклят",
+ "Баф","Дебаф","Улучш","Выбер","Благослов","Проклят"
+}
+
+local BUFF_IGNORE={
+ Chat=true,
+ BubbleChat=true,
+ PlayerList=true,
+ Backpack=true,
+ TouchGui=true,
+ ControlGui=true
+}
+
+-- Известные окна выбора по имени (из скана): у BindingVows слов вроде "buff" нет
+local BUFF_GUIS={
+ BindingVows=true
+}
+
+-- Объект виден: все родители до PlayerGui включены
+local function guiVisible(obj)
+ local o=obj
+
+ while o and o~=pg do
+  if o:IsA("GuiObject") and not o.Visible then return false end
+  if o:IsA("ScreenGui") and not o.Enabled then return false end
+  o=o.Parent
+ end
+
+ return true
+end
+
+local function hasBuffWord(text)
+ local lower=text:lower()
+
+ for _,word in ipairs(BUFF_WORDS) do
+  if lower:find(word,1,true) or text:find(word,1,true) then
+   return true
+  end
+ end
+
+ return false
+end
+
+-- Возвращает окно выбора и список его кнопок слева направо (или nil)
+local function findBuffMenu()
+ -- вне подземелья (лобби) выбор баффов не нужен, а окна лобби дают ложные срабатывания
+ if not workspace:FindFirstChild("Mobs") and startedCount==0 then
+  return nil
+ end
+
+ for _,gui in ipairs(pg:GetChildren()) do
+  if gui:IsA("ScreenGui") and gui.Enabled and not BUFF_IGNORE[gui.Name] then
+   local buttons={}
+   local hit=false
+
+   for _,obj in ipairs(gui:GetDescendants()) do
+    if obj:IsA("GuiObject") and guiVisible(obj) then
+     if obj:IsA("GuiButton") then
+      table.insert(buttons,obj)
+     end
+
+     if not hit and (obj:IsA("TextLabel") or obj:IsA("TextButton"))
+     and obj.Text~="" then
+      hit=hasBuffWord(obj.Text)
+     end
+    end
+   end
+
+   local known=BUFF_GUIS[gui.Name]
+
+   if hit or known then
+    -- нужно ровно 3 варианта: всего 3 кнопки в окне или группа из 3 с общим родителем
+    local chosen=nil
+
+    if #buttons==3 then
+     chosen=buttons
+    else
+     local groups={}
+
+     for _,button in ipairs(buttons) do
+      groups[button.Parent]=groups[button.Parent] or {}
+      table.insert(groups[button.Parent],button)
+     end
+
+     for _,list in pairs(groups) do
+      if #list==3 then
+       chosen=list
+       break
+      end
+     end
+    end
+
+    -- известное окно: кнопок больше трёх (например 4), варианты - три кнопки
+    -- одинакового размера; если таких нет, берём первые три
+    if not chosen and known and #buttons>=3 then
+     local bySize={}
+
+     for _,button in ipairs(buttons) do
+      local key=math.floor(button.AbsoluteSize.X/4)..","..math.floor(button.AbsoluteSize.Y/4)
+      bySize[key]=bySize[key] or {}
+      table.insert(bySize[key],button)
+     end
+
+     for _,list in pairs(bySize) do
+      if #list==3 then
+       chosen=list
+       break
+      end
+     end
+
+     chosen=chosen or {buttons[1],buttons[2],buttons[3]}
+    end
+
+    if chosen then
+     table.sort(chosen,function(a,b)
+      if math.abs(a.AbsolutePosition.X-b.AbsolutePosition.X)>2 then
+       return a.AbsolutePosition.X<b.AbsolutePosition.X
+      end
+
+      return a.AbsolutePosition.Y<b.AbsolutePosition.Y
+     end)
+
+     return gui,chosen
+    end
+   end
+  end
+ end
+
+ return nil
+end
+
+local function clickButton(button)
+ if firesignal then
+  pcall(function() firesignal(button.MouseButton1Click) end)
+  pcall(function() firesignal(button.Activated) end)
+  return
+ end
+
+ local screen=button:FindFirstAncestorOfClass("ScreenGui")
+ local inset=Vector2.zero
+
+ if screen and not screen.IgnoreGuiInset then
+  inset=GuiService:GetGuiInset()
+ end
+
+ local pos=button.AbsolutePosition+button.AbsoluteSize/2+inset
+
+ V:SendMouseButtonEvent(pos.X,pos.Y,0,true,game,0)
+ task.wait(.08)
+ V:SendMouseButtonEvent(pos.X,pos.Y,0,false,game,0)
+end
+
+-- "Подпись" окна: имя + тексты первых трёх вариантов. Новое меню с другими
+-- вариантами получает другую подпись, даже если окно то же самое.
+local function buffSignature(gui,buttons)
+ local parts={gui.Name,tostring(#buttons)}
+
+ for i=1,math.min(#buttons,3) do
+  local button=buttons[i]
+  local text=""
+
+  if button:IsA("TextButton") then
+   text=button.Text
+  end
+
+  for _,obj in ipairs(button:GetDescendants()) do
+   if obj:IsA("TextLabel") and obj.Text~="" then
+    text=text..obj.Text
+   end
+  end
+
+  table.insert(parts,string.sub(text,1,40))
+ end
+
+ return table.concat(parts,"|")
+end
+
+local lastBuffSig=nil
+local lastBuffAt=0
+
+local function handleBuff(gui,buttons)
+ local choice=buffPick
+
+ if choice>3 then
+  choice=math.random(1,3)
+ end
+
+ -- на время выбора не даём ensureSlot() менять слот
+ slotBusy=true
+ status.Text="BUFF: "..choice
+
+ local closed=false
+
+ for attempt=1,3 do
+  if not on then break end
+
+  press(SLOT_KEYS[choice])
+  task.wait(.8)
+
+  local ok2,gui2=pcall(findBuffMenu)
+
+  if not (ok2 and gui2) then
+   closed=true
+   break
+  end
+
+  if buttons and buttons[choice] then
+   clickButton(buttons[choice])
+   task.wait(.8)
+
+   local ok3,gui3=pcall(findBuffMenu)
+
+   if not (ok3 and gui3) then
+    closed=true
+    break
+   end
+  end
+ end
+
+ slotBusy=false
+ if on then status.Text="AUTO FARM ON" end
+end
+
+local seenSince=0
+
+local function buffLoop(myRun)
+ while on and myRun==runId do
+  refreshPg()
+
+  if buffEnabled then
+   local ok,gui,buttons=pcall(findBuffMenu)
+
+   if not ok or not gui then
+    lastBuffSig=nil
+    seenSince=0
+   else
+    local now=os.clock()
+
+    -- окно должно продержаться полсекунды (чтобы не реагировать на мигание)
+    if seenSince==0 then seenSince=now end
+
+    if now-seenSince>=.5 then
+     local okSig,sig=pcall(buffSignature,gui,buttons)
+
+     if okSig and (sig~=lastBuffSig or now-lastBuffAt>8) then
+      lastBuffSig=sig
+      lastBuffAt=now
+
+      -- ошибка внутри не должна убивать цикл и оставлять слот заблокированным
+      local okH,err=pcall(handleBuff,gui,buttons)
+
+      if not okH then
+       slotBusy=false
+       dbg.Text="BUFF ERR: "..tostring(err)
+      end
+     end
+    end
+   end
+  end
+
+  task.wait(.5)
+ end
+end
+
+-- Отладка: список окон PlayerGui (имя, кнопки, тексты), чтобы подогнать поиск
+local function scanGuis()
+ local lines={}
+
+ for _,gui in ipairs(pg:GetChildren()) do
+  if gui:IsA("ScreenGui") then
+   local count=0
+   local texts={}
+   local details={}
+
+   for _,obj in ipairs(gui:GetDescendants()) do
+    if obj:IsA("GuiObject") and guiVisible(obj) then
+     if obj:IsA("GuiButton") then
+      count=count+1
+
+      if #details<10 then
+       local label=""
+
+       if obj:IsA("TextButton") then
+        label=string.sub(obj.Text,1,16)
+       end
+
+       table.insert(details,
+        "   - "..obj.Name.." ["..obj.ClassName.."] '"..label.."' "
+        ..math.floor(obj.AbsoluteSize.X).."x"..math.floor(obj.AbsoluteSize.Y)
+        .." @"..math.floor(obj.AbsolutePosition.X)..","..math.floor(obj.AbsolutePosition.Y)
+        .." parent="..obj.Parent.Name)
+      end
+     end
+
+     if (obj:IsA("TextLabel") or obj:IsA("TextButton"))
+     and obj.Text~="" and #texts<6 then
+      table.insert(texts,string.sub(obj.Text,1,24))
+     end
+    end
+   end
+
+   table.insert(lines,
+    gui.Name.." | on="..tostring(gui.Enabled)
+    .." | buttons="..count
+    .." | "..table.concat(texts," / "))
+
+   -- подробности только для окон с кнопками (кроме обычных панелей)
+   if count>0 and count<=8 and gui.Name~="TopbarStandard" and gui.Name~="Main"
+   and gui.Name~="BackpackGui" and gui.Name~="TopbarStandardClipped" then
+    for _,line in ipairs(details) do
+     table.insert(lines,line)
+    end
+   end
+  end
+ end
+
+ return table.concat(lines,"\n")
+end
+
+local function showReport(text)
+ pcall(function()
+  local old=Core:FindFirstChild("AutoFarmScan")
+  if old then old:Destroy() end
+ end)
+
+ warn(text)
+
+ local gui=Instance.new("ScreenGui")
+ gui.Name="AutoFarmScan"
+ gui.ResetOnSpawn=false
+ gui.Parent=Core
+
+ local frame=Instance.new("Frame",gui)
+ frame.Size=UDim2.fromOffset(340,240)
+ frame.Position=UDim2.new(.5,-170,.5,-120)
+ frame.BackgroundColor3=Color3.fromRGB(35,35,45)
+
+ local box=Instance.new("TextBox",frame)
+ box.Size=UDim2.new(1,-10,1,-45)
+ box.Position=UDim2.fromOffset(5,5)
+ box.MultiLine=true
+ box.TextWrapped=true
+ box.ClearTextOnFocus=false
+ box.TextXAlignment=Enum.TextXAlignment.Left
+ box.TextYAlignment=Enum.TextYAlignment.Top
+ box.TextSize=11
+ box.TextColor3=Color3.new(1,1,1)
+ box.BackgroundColor3=Color3.fromRGB(20,20,28)
+ box.Text=text
+
+ local close=Instance.new("TextButton",frame)
+ close.Size=UDim2.new(1,-10,0,30)
+ close.Position=UDim2.new(0,5,1,-35)
+ close.Text="ЗАКРЫТЬ"
+ close.TextColor3=Color3.new(1,1,1)
+ close.BackgroundColor3=Color3.fromRGB(160,40,40)
+
+ close.MouseButton1Click:Connect(function()
+  gui:Destroy()
+ end)
+end
+
+local function startFarm()
+ if on then return end
+ on=true
+ runId=runId+1
+ local myRun=runId
+ if noclipEnabled then setNoclip(true) end
+
+ -- Следит, чтобы второй слот был в руках всегда (в том числе после смерти)
+ task.spawn(function()
+  while on and myRun==runId do
+   if not interacting then
+    ensureSlot()
+   end
+
+   task.wait(1)
+  end
+ end)
+
+ task.spawn(startDungeon)
+
+ follow=R.Heartbeat:Connect(function(dt)
+  if not on or interacting then return end
+
+  -- решение о цели раз в 0.2 сек
+  if os.clock()-lastPick>=.1 then
+   lastPick=os.clock()
+
+   local ok,err=pcall(farmStep)
+   if not ok then
+    dbg.Text="ERR: "..tostring(err)
+   end
+  end
+
+  -- плавный шаг к мобу каждый кадр, пока идём
+  local ok2,err2=pcall(glideStep,math.min(dt,.1))
+  if not ok2 then
+   dbg.Text="ERR: "..tostring(err2)
+  end
+ end)
+
+ -- Быстрые клики левой кнопкой в отдельном цикле
+ task.spawn(function()
+  while on and myRun==runId do
+   local folder=workspace:FindFirstChild("Mobs")
+
+   if not interacting and target and folder
+   and target:IsDescendantOf(folder)
+   and canAttack()
+   and not overGui() then
+
+    local x,y=clickXY()
+    V:SendMouseButtonEvent(x,y,0,true,game,0)
+    task.wait(clickDelay)
+    x,y=clickXY()
+    V:SendMouseButtonEvent(x,y,0,false,game,0)
+   end
+
+   task.wait(clickDelay)
+  end
+
+  local x,y=mouseXY()
+  V:SendMouseButtonEvent(x,y,0,false,game,0)
+ end)
+
+ -- Авто-наведение: камера смотрит на цель, курсор стоит на цели
+ pcall(function() R:UnbindFromRenderStep("AutoFarmAim") end)
+ R:BindToRenderStep("AutoFarmAim",Enum.RenderPriority.Camera.Value+1,function()
+  if not on or not aimEnabled or interacting then return end
+
+  local cam=workspace.CurrentCamera
+  local t=mobRoot(target)
+
+  if cam and t then
+   cam.CFrame=CFrame.lookAt(cam.CFrame.Position,hitboxPoint(t))
+  end
+ end)
+
+ task.spawn(function()
+  while on and myRun==runId do
+   if aimEnabled and target and not interacting and not cursorFree() then
+    local x,y=aimXY()
+    V:SendMouseMoveEvent(x,y,game)
+   end
+
+   task.wait(.05)
+  end
+ end)
+
+ -- Способности отдельно от кликов мыши
+ task.spawn(function()
+  while on and myRun==runId do
+   local folder=workspace:FindFirstChild("Mobs")
+
+   if not interacting and target and folder
+   and target:IsDescendantOf(folder)
+   and canAttack() then
+    attackSkills()
+   end
+
+   task.wait(math.max(cycleDelay,.05))
+  end
+ end)
+
+ task.spawn(retryLoop,myRun)
+ task.spawn(buffLoop,myRun)
+ task.spawn(keyDoorLoop,myRun)
+end
+
+me.CharacterAdded:Connect(function()
+ characterVersion=characterVersion+1
+ local version=characterVersion
+ target=nil
+
+ if on then
+  task.spawn(function()
+   task.wait(1.5)
+
+   if on and version==characterVersion then
+    ensureSlot()
+   end
+  end)
+ end
+end)
+
+stop.MouseButton1Click:Connect(function()
+ on=false
+ interacting=false
+ target=nil
+ retryBusy=false
+ keyDone=false
+ doorDone=false
+
+ local x,y=mouseXY()
+ V:SendMouseButtonEvent(x,y,0,false,game,0)
+ V:SendKeyEvent(false,SLOT_KEYS[slotIndex],false,game)
+ V:SendKeyEvent(false,Enum.KeyCode.E,false,game)
+
+ status.Text="AUTO FARM OFF"
+ tpTarget=nil
+ gliding=false
+ pcall(function() R:UnbindFromRenderStep("AutoFarmAim") end)
+ autoNoclip=false
+ setNoclip(false)
+ releaseHold()
+
+ if follow then
+  follow:Disconnect()
+  follow=nil
+ end
+end)
+
+local function shutdown()
+ on=false
+ interacting=false
+ target=nil
+ gliding=false
+
+ pcall(function() R:UnbindFromRenderStep("AutoFarmAim") end)
+ autoNoclip=false
+ pcall(function() setNoclip(false) end)
+ pcall(releaseHold)
+
+ if follow then
+  pcall(function() follow:Disconnect() end)
+  follow=nil
+ end
+
+ pcall(function() V:SendMouseButtonEvent(0,0,0,false,game,0) end)
+ pcall(function() g:Destroy() end)
+end
+
+env.AutoFarmStop=shutdown
+
+-- Шаг скорости растёт вместе со значением: 5 до 100, 25 до 300, дальше 50
+local function nextSpeed(value,dir)
+ local step=5
+
+ if (dir>0 and value>=100) or (dir<0 and value>100) then
+  step=25
+ end
+
+ if (dir>0 and value>=300) or (dir<0 and value>300) then
+  step=50
+ end
+
+ return math.clamp(value+dir*step,5,1000)
+end
+
+local ON_COLOR=Color3.fromRGB(40,130,60)
+local OFF_COLOR=Color3.fromRGB(90,90,90)
+
+UI.refreshSpeed=function()
+ UI.speedLabel.Text="SPEED: "..MOVE_SPEED
+end
+
+UI.refreshHeight=function()
+ UI.heightLabel.Text="HEIGHT: "..OFFSET_Y
+end
+
+UI.refreshDist=function()
+ UI.distLabel.Text="DIST: "..OFFSET_DIST
+end
+
+UI.speedMinus.MouseButton1Click:Connect(function()
+ MOVE_SPEED=nextSpeed(MOVE_SPEED,-1)
+ settings.speed=MOVE_SPEED
+ saveSettings()
+ UI.refreshSpeed()
+end)
+
+UI.speedPlus.MouseButton1Click:Connect(function()
+ MOVE_SPEED=nextSpeed(MOVE_SPEED,1)
+ settings.speed=MOVE_SPEED
+ saveSettings()
+ UI.refreshSpeed()
+end)
+
+UI.heightMinus.MouseButton1Click:Connect(function()
+ OFFSET_Y=math.max(-50,OFFSET_Y-1)
+ settings.height=OFFSET_Y
+ saveSettings()
+ UI.refreshHeight()
+end)
+
+UI.heightPlus.MouseButton1Click:Connect(function()
+ OFFSET_Y=math.min(50,OFFSET_Y+1)
+ settings.height=OFFSET_Y
+ saveSettings()
+ UI.refreshHeight()
+end)
+
+UI.distMinus.MouseButton1Click:Connect(function()
+ OFFSET_DIST=math.max(-50,OFFSET_DIST-1)
+ settings.dist=OFFSET_DIST
+ saveSettings()
+ UI.refreshDist()
+end)
+
+UI.distPlus.MouseButton1Click:Connect(function()
+ OFFSET_DIST=math.min(50,OFFSET_DIST+1)
+ settings.dist=OFFSET_DIST
+ saveSettings()
+ UI.refreshDist()
+end)
+
+UI.refreshSlot=function()
+ UI.slotLabel.Text="SLOT: "..slotIndex
+end
+
+local function changeSlot(value)
+ slotIndex=math.clamp(value,1,9)
+ settings.slot=slotIndex
+ saveSettings()
+ UI.refreshSlot()
+
+ -- новый слот: берём известное имя предмета (если есть) и переключаемся сразу
+ slotName=settings.slotTools[tostring(slotIndex)]
+ missingSince=0
+ lastEquipAt=0
+end
+
+UI.slotMinus.MouseButton1Click:Connect(function()
+ changeSlot(slotIndex-1)
+end)
+
+UI.slotPlus.MouseButton1Click:Connect(function()
+ changeSlot(slotIndex+1)
+end)
+
+UI.refreshMode=function()
+ if teleportMode then
+  UI.modeBtn.Text="РЕЖИМ: ТЕЛЕПОРТ"
+  UI.modeBtn.BackgroundColor3=Color3.fromRGB(190,110,30)
+ else
+  UI.modeBtn.Text="РЕЖИМ: ХОДЬБА"
+  UI.modeBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+ end
+end
+
+UI.modeBtn.MouseButton1Click:Connect(function()
+ teleportMode=not teleportMode
+ settings.tp=teleportMode
+ saveSettings()
+ UI.refreshMode()
+
+ -- форсируем пересчёт движения, даже если персонаж уже "на месте"
+ tpTarget=nil
+ winPos=nil
+end)
+
+UI.refreshPick=function()
+ if remotePick then
+  UI.pickBtn.Text="ПОДБОР: БЕЗ ТЕЛЕПОРТА"
+  UI.pickBtn.BackgroundColor3=ON_COLOR
+ else
+  UI.pickBtn.Text="ПОДБОР: С ТЕЛЕПОРТОМ"
+  UI.pickBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+UI.pickBtn.MouseButton1Click:Connect(function()
+ remotePick=not remotePick
+ remoteFails=0
+ settings.remote=remotePick
+ saveSettings()
+ UI.refreshPick()
+end)
+
+UI.refreshBuff=function()
+ if buffEnabled then
+  UI.buffBtn.Text="АВТО-БАФФ: ВКЛ"
+  UI.buffBtn.BackgroundColor3=ON_COLOR
+ else
+  UI.buffBtn.Text="АВТО-БАФФ: ВЫКЛ"
+  UI.buffBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+UI.buffBtn.MouseButton1Click:Connect(function()
+ buffEnabled=not buffEnabled
+ settings.buff=buffEnabled
+ saveSettings()
+ UI.refreshBuff()
+end)
+
+UI.refreshBuffPick=function()
+ UI.buffLabel.Text="БАФФ: "..(buffPick>3 and "RND" or buffPick)
+end
+
+local function changeBuffPick(value)
+ buffPick=math.clamp(value,1,4)
+ settings.buffPick=buffPick
+ saveSettings()
+ UI.refreshBuffPick()
+end
+
+UI.buffMinus.MouseButton1Click:Connect(function()
+ changeBuffPick(buffPick-1)
+end)
+
+UI.buffPlus.MouseButton1Click:Connect(function()
+ changeBuffPick(buffPick+1)
+end)
+
+UI.scanBtn.Text="СКАН ОКОН (отладка)"
+UI.scanBtn.BackgroundColor3=Color3.fromRGB(60,60,80)
+
+UI.scanBtn.MouseButton1Click:Connect(function()
+ local ok,report=pcall(scanGuis)
+ showReport(ok and report or ("ERR: "..tostring(report)))
+end)
+
+local function round2(value)
+ return math.floor(value*100+.5)/100
+end
+
+UI.refreshTimings=function()
+ UI.keyLabel.Text="КЛАВИШИ: "..keyDelay
+ UI.cycLabel.Text="ЦИКЛ: "..cycleDelay
+ UI.clkLabel.Text="КЛИК: "..clickDelay
+end
+
+UI.keyMinus.MouseButton1Click:Connect(function()
+ keyDelay=math.max(0,round2(keyDelay-.05))
+ settings.keyDelay=keyDelay
+ saveSettings()
+ UI.refreshTimings()
+end)
+
+UI.keyPlus.MouseButton1Click:Connect(function()
+ keyDelay=math.min(2,round2(keyDelay+.05))
+ settings.keyDelay=keyDelay
+ saveSettings()
+ UI.refreshTimings()
+end)
+
+UI.cycMinus.MouseButton1Click:Connect(function()
+ cycleDelay=math.max(0,round2(cycleDelay-.05))
+ settings.cycleDelay=cycleDelay
+ saveSettings()
+ UI.refreshTimings()
+end)
+
+UI.cycPlus.MouseButton1Click:Connect(function()
+ cycleDelay=math.min(3,round2(cycleDelay+.05))
+ settings.cycleDelay=cycleDelay
+ saveSettings()
+ UI.refreshTimings()
+end)
+
+UI.clkMinus.MouseButton1Click:Connect(function()
+ clickDelay=math.max(.02,round2(clickDelay-.01))
+ settings.clickDelay=clickDelay
+ saveSettings()
+ UI.refreshTimings()
+end)
+
+UI.clkPlus.MouseButton1Click:Connect(function()
+ clickDelay=math.min(1,round2(clickDelay+.01))
+ settings.clickDelay=clickDelay
+ saveSettings()
+ UI.refreshTimings()
+end)
+
+UI.refreshKeep=function()
+ if keepDistEnabled then
+  UI.keepBtn.Text="ОТСТУП ОТ МОБОВ: ВКЛ"
+  UI.keepBtn.BackgroundColor3=ON_COLOR
+ else
+  UI.keepBtn.Text="ОТСТУП ОТ МОБОВ: ВЫКЛ"
+  UI.keepBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+UI.keepBtn.MouseButton1Click:Connect(function()
+ keepDistEnabled=not keepDistEnabled
+ settings.keepDist=keepDistEnabled
+ saveSettings()
+ UI.refreshKeep()
+end)
+
+UI.refreshKeepRadius=function()
+ UI.keepLabel.Text="РАДИУС: "..KEEP_RADIUS
+end
+
+UI.keepMinus.MouseButton1Click:Connect(function()
+ KEEP_RADIUS=math.max(0,KEEP_RADIUS-2)
+ settings.keepRadius=KEEP_RADIUS
+ saveSettings()
+ UI.refreshKeepRadius()
+end)
+
+UI.keepPlus.MouseButton1Click:Connect(function()
+ KEEP_RADIUS=math.min(40,KEEP_RADIUS+2)
+ settings.keepRadius=KEEP_RADIUS
+ saveSettings()
+ UI.refreshKeepRadius()
+end)
+
+UI.refreshCombo=function()
+ UI.comboBox.Text=skillKeysStr
+end
+
+UI.comboBtn.MouseButton1Click:Connect(function()
+ local list,clean=parseSkillKeys(UI.comboBox.Text)
+
+ if #list==0 then
+  -- пусто или все клавиши не распознаны: возвращаем прежнее значение
+  UI.refreshCombo()
+  return
+ end
+
+ skillKeys=list
+ skillKeysStr=clean
+ settings.skillKeys=skillKeysStr
+ saveSettings()
+ UI.refreshCombo()
+end)
+
+local function wpName()
+ local name=UI.wpBox.Text:gsub("^%s+",""):gsub("%s+$","")
+ if name=="" then name="P1" end
+ return name
+end
+
+UI.wpSaveBtn.MouseButton1Click:Connect(function()
+ local root=getRoot()
+
+ if not root then
+  UI.wpStatus.Text="Нет персонажа"
+  return
+ end
+
+ local name=wpName()
+ local pos=root.Position
+
+ settings.waypoints[name]={x=pos.X,y=pos.Y,z=pos.Z}
+ saveSettings()
+ UI.wpStatus.Text="Сохранено: "..name
+end)
+
+UI.wpGoBtn.MouseButton1Click:Connect(function()
+ local root=getRoot()
+ local entry=settings.waypoints[wpName()]
+
+ if not root then
+  UI.wpStatus.Text="Нет персонажа"
+  return
+ end
+
+ if not entry then
+  UI.wpStatus.Text="Точка не найдена"
+  return
+ end
+
+ root.CFrame=CFrame.new(entry.x,entry.y,entry.z)
+ root.AssemblyLinearVelocity=Vector3.zero
+ UI.wpStatus.Text="Телепорт: "..wpName()
+end)
+
+UI.wpDelBtn.MouseButton1Click:Connect(function()
+ local name=wpName()
+
+ if settings.waypoints[name] then
+  settings.waypoints[name]=nil
+  saveSettings()
+  UI.wpStatus.Text="Удалено: "..name
+ else
+  UI.wpStatus.Text="Точка не найдена"
+ end
+end)
+
+UI.wpListBtn.MouseButton1Click:Connect(function()
+ local lines={}
+
+ for name,pos in pairs(settings.waypoints) do
+  table.insert(lines,
+   name..": "..math.floor(pos.x)..", "..math.floor(pos.y)..", "..math.floor(pos.z))
+ end
+
+ table.sort(lines)
+
+ if #lines==0 then
+  showReport("Сохранённых точек пока нет.")
+ else
+  showReport(table.concat(lines,"\n"))
+ end
+end)
+
+UI.refreshFollow=function()
+ if followEnabled then
+  UI.followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВКЛ"
+  UI.followBtn.BackgroundColor3=ON_COLOR
+ else
+  UI.followBtn.Text="СЛЕДОВАТЬ ЗА ИГРОКОМ: ВЫКЛ"
+  UI.followBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+UI.followBtn.MouseButton1Click:Connect(function()
+ followEnabled=not followEnabled
+ settings.followEnabled=followEnabled
+ saveSettings()
+ UI.refreshFollow()
+
+ -- переключение режима: пересчитать цель/движение заново
+ tpTarget=nil
+ followTarget=nil
+ winPos=nil
+end)
+
+UI.followSaveBtn.MouseButton1Click:Connect(function()
+ followName=UI.followBox.Text:gsub("^%s+",""):gsub("%s+$","")
+ UI.followBox.Text=followName
+ settings.followName=followName
+ saveSettings()
+
+ followTarget=nil
+ winPos=nil
+end)
+
+UI.refreshAggro=function()
+ UI.aggroLabel.Text="АГРО: "..AGGRO_RADIUS
+end
+
+local function refreshTpJump()
+ if TP_MAX_JUMP<=0 then
+  tpjLabel.Text="TP ПРЫЖОК: ВСЕГДА"
+ else
+  tpjLabel.Text="TP ПРЫЖОК: "..TP_MAX_JUMP
+ end
+end
+
+local function refreshHitbox()
+ hbLabel.Text="ХИТБОКС Y: "..HITBOX_Y
+end
+
+hbMinus.MouseButton1Click:Connect(function()
+ HITBOX_Y=math.max(-20,HITBOX_Y-1)
+ settings.hitboxY=HITBOX_Y
+ saveSettings()
+ refreshHitbox()
+end)
+
+hbPlus.MouseButton1Click:Connect(function()
+ HITBOX_Y=math.min(20,HITBOX_Y+1)
+ settings.hitboxY=HITBOX_Y
+ saveSettings()
+ refreshHitbox()
+end)
+
+tpjMinus.MouseButton1Click:Connect(function()
+ TP_MAX_JUMP=math.max(0,TP_MAX_JUMP-5)
+ settings.tpMaxJump=TP_MAX_JUMP
+ saveSettings()
+ refreshTpJump()
+end)
+
+tpjPlus.MouseButton1Click:Connect(function()
+ TP_MAX_JUMP=math.min(300,TP_MAX_JUMP+5)
+ settings.tpMaxJump=TP_MAX_JUMP
+ saveSettings()
+ refreshTpJump()
+end)
+
+UI.aggroMinus.MouseButton1Click:Connect(function()
+ AGGRO_RADIUS=math.max(5,AGGRO_RADIUS-5)
+ settings.aggroRadius=AGGRO_RADIUS
+ saveSettings()
+ UI.refreshAggro()
+end)
+
+UI.aggroPlus.MouseButton1Click:Connect(function()
+ AGGRO_RADIUS=math.min(150,AGGRO_RADIUS+5)
+ settings.aggroRadius=AGGRO_RADIUS
+ saveSettings()
+ UI.refreshAggro()
+end)
+
+UI.refreshNoclip=function()
+ if noclipEnabled then
+  UI.noclipBtn.Text="NOCLIP: ON"
+  UI.noclipBtn.BackgroundColor3=ON_COLOR
+ else
+  UI.noclipBtn.Text="NOCLIP: OFF"
+  UI.noclipBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+UI.noclipBtn.MouseButton1Click:Connect(function()
+ noclipEnabled=not noclipEnabled
+ settings.noclip=noclipEnabled
+ saveSettings()
+ UI.refreshNoclip()
+
+ if on then
+  setNoclip(noclipEnabled or autoNoclip)
+ end
+end)
+
+UI.refreshAim=function()
+ if aimEnabled then
+  UI.aimBtn.Text="AIM: ON (hold Ctrl)"
+  UI.aimBtn.BackgroundColor3=ON_COLOR
+ else
+  UI.aimBtn.Text="AIM: OFF"
+  UI.aimBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+UI.aimBtn.MouseButton1Click:Connect(function()
+ aimEnabled=not aimEnabled
+ settings.aim=aimEnabled
+ saveSettings()
+ UI.refreshAim()
+end)
+
+UI.refreshStuck=function()
+ if antiStuckEnabled then
+  UI.stuckBtn.Text="Антизастревание: ВКЛ"
+  UI.stuckBtn.BackgroundColor3=ON_COLOR
+ else
+  UI.stuckBtn.Text="Антизастревание: ВЫКЛ"
+  UI.stuckBtn.BackgroundColor3=OFF_COLOR
+ end
+end
+
+UI.stuckBtn.MouseButton1Click:Connect(function()
+ antiStuckEnabled=not antiStuckEnabled
+ settings.antiStuck=antiStuckEnabled
+ saveSettings()
+ UI.refreshStuck()
+
+ if not antiStuckEnabled then
+  endAuto()
+ end
+end)
+
+UI.startBtn.MouseButton1Click:Connect(function()
+ if on then return end
+ startFarm()
+end)
+
+UI.refreshSpeed()
+UI.refreshHeight()
+UI.refreshDist()
+UI.refreshNoclip()
+UI.refreshAim()
+UI.refreshStuck()
+UI.refreshSlot()
+UI.refreshMode()
+UI.refreshPick()
+UI.refreshBuff()
+UI.refreshBuffPick()
+UI.refreshTimings()
+UI.refreshKeep()
+UI.refreshKeepRadius()
+UI.refreshCombo()
+UI.refreshFollow()
+UI.refreshAggro()
+refreshTpJump()
+refreshHitbox()
+
+startFarm()
+]==]
+
+local BOOT_TEMPLATE = [====[
+local SCRIPT=%s
+local BOOT_TEMPLATE=%s
+
+local env=(getgenv and getgenv()) or _G
+
+if env.AutoFarmVersion then
+ if env.AutoFarmVersion>19 then return end
+ if env.AutoFarmVersion==19 and env.AutoFarmJob==game.JobId then return end
+end
+
+local queueFn=queue_on_teleport or (syn and syn.queue_on_teleport)
+
+if queueFn then
+ local queuedCode=string.format(
+  BOOT_TEMPLATE,
+  string.format("%%q",SCRIPT),
+  string.format("%%q",BOOT_TEMPLATE)
+ )
+
+ pcall(function()
+  queueFn(queuedCode)
+ end)
+end
+
+local function showErr(msg)
+ warn(msg)
+
+ pcall(function()
+  local gui=Instance.new("ScreenGui")
+  gui.Name="AutoFarmError"
+  gui.Parent=game:GetService("CoreGui")
+
+  local label=Instance.new("TextLabel",gui)
+  label.Size=UDim2.new(1,0,0,60)
+  label.BackgroundColor3=Color3.fromRGB(120,20,20)
+  label.TextColor3=Color3.new(1,1,1)
+  label.TextWrapped=true
+  label.TextSize=14
+  label.Text=msg
+ end)
+end
+
+local run,err=loadstring(SCRIPT)
+if run then
+ local ok,e=pcall(run)
+ if not ok then
+  showErr("AutoFarm error: "..tostring(e))
+ end
+else
+ showErr("AutoFarm syntax error: "..tostring(err))
+end
+]====]
+
+local BOOT=string.format(
+ BOOT_TEMPLATE,
+ string.format("%q",SCRIPT),
+ string.format("%q",BOOT_TEMPLATE)
+)
+
+local run=loadstring(BOOT)
+if run then
+ run()
+end
